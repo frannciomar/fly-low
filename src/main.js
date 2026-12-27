@@ -29,7 +29,7 @@ const ctx = {
   quality: { mobile }, width: 1, height: 1, portrait: true, time: 0,
 };
 window.__ctx = ctx;
-const credit = () => { title.textContent = `${tr(game.state.options.idioma, 'Um game de')} ${AUTHOR}`; };
+const credit = () => { title.textContent = `${tr(game.state.options.idioma, 'Um game de')}\n${AUTHOR}`; };
 events.on('option', credit);
 credit();
 
@@ -56,6 +56,10 @@ function resize() {
 }
 addEventListener('resize', resize);
 resize();
+
+// the loading animation leaves once the world has drawn its first frames
+const loading = document.getElementById('loading');
+let frames = 0;
 
 const broken = new Set();
 function safe(m, fn, ...args) {
@@ -137,6 +141,7 @@ function frame(now) {
   else renderer.render(scene, camera);
 
   curtain.style.opacity = st.fade.toFixed(3);
+  if (++frames === 3) { loading.classList.add('done'); setTimeout(() => loading.remove(), 500); }
   title.style.opacity = st.phase === 'intro' ? Math.max(0, Math.min(1, st.phaseT / 1.0, (3.0 - st.phaseT) / 0.6)).toFixed(3) : '0';
   requestAnimationFrame(frame);
 }

@@ -32,7 +32,7 @@ export function createSim(ctx, models) {
   for (let i = 0; i < POOL + 9; i++) pool.push({ id: i, gen: 0, yaw: 0, block: i >= POOL + 5, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0, trailer: 'trailer', acc: 0, down: 0, hurt: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, oldV: 0, oldLatV: 0 });
   const cars = pool.slice(0, POOL), cops = pool.slice(POOL, POOL + 5), blocks = pool.slice(POOL + 5), shut = { on: false, a: 0, b: 0 }; // shut: stretch closed to traffic
   const gaps = { '1:0': 0, '1:1': 0, '-1:0': 0, '-1:1': 0 };
-  let backWait = 0, quiet = 0, level = state.options?.transito || 'normal';
+  let backWait = 0, quiet = 0, level = state.options?.transito || 'auto';
 
   function pickType(biome) {
     const mix = MIX[biome] || (CITY.has(biome) ? MIX.city : MIX.road);

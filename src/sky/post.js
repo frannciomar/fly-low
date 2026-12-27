@@ -224,7 +224,7 @@ export const TIERS = {
     { ratio: 1.75, scale: 0.85, samples: 0, mips: 4, taps: 9, clouds: 7, fxaa: 1, rays: 1, ghost: 1, shadow: 0, fx: 2, ao: 7, env: 5 },
     { ratio: 1.5, scale: 0.8, samples: 0, mips: 3, taps: 8, clouds: 5, fxaa: 1, rays: 1, ghost: 1, shadow: 0, fx: 1, ao: 0, env: 7 },
     { ratio: 1.25, scale: 0.74, samples: 0, mips: 3, taps: 8, clouds: 4, fxaa: 1, rays: 0, ghost: 1, shadow: 0, fx: 1, ao: 0, env: 9 },
-    { ratio: 1, scale: 0.7, samples: 0, mips: 2, taps: 8, clouds: 3, fxaa: 0, rays: 0, ghost: 0, shadow: 0, fx: 0, ao: 0, env: 14 },
+    { ratio: 1, scale: 0.58, samples: 0, mips: 2, taps: 8, clouds: 3, fxaa: 0, rays: 0, ghost: 0, shadow: 0, fx: 0, ao: 0, env: 14 },
   ],
 };
 

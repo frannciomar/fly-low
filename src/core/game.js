@@ -19,7 +19,7 @@ export const OPTIONS = {
   estacao: ['auto', 'primavera', 'verao', 'outono', 'inverno'],
   hora: ['auto', 'amanhecer', 'dia', 'entardecer', 'noite'],
   temperatura: ['auto', -10, 0, 15, 25, 40],
-  transito: ['normal', 'nenhum', 'leve', 'pesado'],
+  transito: ['auto', 'nenhum', 'leve', 'pesado'], // auto = the traffic of each place
   policia: ['auto', 'desligada', 'perseguicao'],
   painel: ['digital', 'classico'],
   tema: BIKE_IDS, // which bike

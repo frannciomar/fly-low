@@ -1,4 +1,4 @@
-// The mascot and its power. It flies beside the rider, above the horizon and never over the road, moves to the side of the threat,
+// The mascot and its power. It comes in at 400 km/h, flies high beside the rider, above the horizon and never over the road, moves to the side of the threat,
 // and with ctx.power.active it clears the way: ahead, and shoulder to shoulder too.
 import * as THREE from 'three';
 import { createRig } from './rig.js';
@@ -68,7 +68,8 @@ export function create(ctx) {
   });
   const reset = () => { for (const s of shots) s.on = false; for (const r of recent) r.id = null; fx.clear(); vis = 0; called = false; };
   events.on('respawn', reset);
-  events.on('powerOn', () => { if (here) { burst = 1; call(3); } });
+  events.on('powerOn', () => { burst = 1; }); // the ring opens once the mascot has flown in
+  events.on('powerOff', () => { burst = 0; });
 
   function choose(list) {
     const active = state.power.active && state.phase === 'riding', x = state.x, turn = Math.sin(state.heading || 0); let threat = 0, best = 1e9, fired = false;
@@ -95,14 +96,14 @@ export function create(ctx) {
     const th = Math.tan((ctx.camera.fov * Math.PI) / 360) * (ctx.width / ctx.height || 0.5);
     vis += ((here ? 1 : 0) - vis) * ease(here ? 2.6 : 3.5, real);
     const D = 3.35 + 0.25 * fold + 0.75 * lunge - 0.5 * over, wave = clock * 0.9;
-    const X = clamp(D * th * 0.51, 1.05, 2.3) + Math.sin(wave) * 0.06, Y = 1.04 + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 1.5 * over + (1 - vis) * 2.6 - Math.sin(phase) * 0.035 * o.amp;
+    const X = clamp(D * th * 0.51, 1.05, 2.3) + Math.sin(wave) * 0.06, Y = D * Math.tan(Math.max(0.3, (ctx.camera.fov * Math.PI) / 360 - 0.47)) + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 0.35 * over + (1 - vis) * 2.6 - Math.sin(phase) * 0.035 * o.amp;
     const dx = road.dx(state.s), dy = road.dy(state.s);
     pos.set(road.x(state.s) + rx + k * X + dx * D, road.y(state.s) + ry + Y + dy * D, -D + (1 - vis) * 5);
-    // seen from behind and below, so it rides nose up and banked towards the rider: that shows its back and the open wings
+    // high above the rider and seen from below: nose slightly down, banked, so the belly and the open wings show
     const vside = (side - from) * (cross < 1 ? Math.cos((cross - 0.5) * Math.PI) : 0); // sideways speed while it changes sides
     roll += (k * (0.38 + 0.14 * fold) - vside * 0.55 - roll) * ease(8, dt);
     const hover = 1 - cruise;
-    e.set(Math.atan(dy) + 0.44 - 0.08 * fold - 0.16 * lunge + hover * 0.12, -Math.atan(dx) + k * 0.16 - vside * 0.3 + state.lean * -0.1, roll - state.lean * 0.35);
+    e.set(Math.atan(dy) - 0.16 - 0.08 * fold - 0.16 * lunge + hover * 0.12, -Math.atan(dx) + k * 0.16 - vside * 0.3 + state.lean * -0.1, roll - state.lean * 0.35);
     q.setFromEuler(e); scl.setScalar(o.scale * 0.80 * clamp(vis * 1.4, 0.001, 1)); M.compose(pos, q, scl);
 
     const rate = o.rate * (0.9 + 0.35 * hover + 0.45 * fold + 0.6 * lunge) * (1 + 0.8 * over);
@@ -156,12 +157,12 @@ export function create(ctx) {
       const a = THREE.UniformsLib.fog.flSky?.value, w = ctx.weather || {}; // the haze of the atmosphere
       fx.fog.value = a && a[15] > 0.5 ? 0.5 * (a[3] + a[7] * Math.exp(Math.min(2.4, -road.y(state.s) * a[11]))) : 0.0006 + (w.fog || 0) * 0.004;
       fx.day.value = 0.14 + 0.86 * (1 - (ctx.night || 0));
-      here = p.ready && (state.phase === 'riding' || state.phase === 'starting' || state.phase === 'idle') ? 1 : 0;
+      here = p.active && state.phase === 'riding' ? 1 : 0; // it only comes in once the bike hits 400 km/h
       if (here && !called && vis > 0.35) { called = true; call(1.5); } else if (!here && vis < 0.05) called = false;
       lunge *= Math.exp(-dt * 5.5); if (cut > 0) cut = Math.max(0, cut - dt * 4.2); jaw = Math.max(0, jaw - dt * 1.7);
       const list = (here && state.phase === 'riding' && ctx.traffic?.targets?.(REACH + 10)) || NONE;
       if (here || vis > 0.03) { fly(dt, real); if (here) choose(list); } else mascot.place(M, false);
-      fx.begin(moved, dt); if (burst) { burst = 0; awake(); }
+      fx.begin(moved, dt); if (burst && vis > 0.6) { burst = 0; awake(); }
       fight(dt, list);
       fx.end();
       if (warm && --warm) { fx.warm(true); mascot.mesh.visible = mascot.mask.visible = true; if (vis < 0.03) { M.makeScale(0, 0, 0); mascot.place(M, true); } } // compile while the curtain is down

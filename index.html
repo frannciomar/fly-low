@@ -11,7 +11,27 @@
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #curtain, #title { position: fixed; inset: 0; pointer-events: none; }
   #curtain { background: #000; }
-  #title { display: flex; align-items: center; justify-content: center; color: #e8e8e8; opacity: 0; font: 200 clamp(13px, 3.6vw, 20px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-transform: uppercase; text-align: center; padding: 0 24px; }
+  #title { display: flex; align-items: center; justify-content: center; color: #e8e8e8; opacity: 0; font: 200 clamp(13px, 3.6vw, 20px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-transform: uppercase; text-align: center; padding: 0 24px; white-space: pre-line; line-height: 2.4; }
+  /* loading: only transforms and opacity, so it keeps moving while the game builds on the main thread */
+  #loading { position: fixed; inset: 0; z-index: 9; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 22px; transition: opacity .4s; }
+  #loading.done { opacity: 0; pointer-events: none; }
+  #stage { position: relative; width: 280px; height: 130px; overflow: hidden; }
+  #stage div, #stage svg { position: absolute; display: block; }
+  .road { left: 0; bottom: 14px; width: 100%; height: 2px; background: #555; }
+  .dashes { left: 0; bottom: 4px; width: 200%; height: 3px; background: repeating-linear-gradient(90deg, #888 0 22px, transparent 22px 40px); animation: road .28s linear infinite; will-change: transform; }
+  .bird { left: 26px; top: 22px; width: 76px; height: 50px; animation: hover .9s ease-in-out infinite alternate; }
+  .wing { left: 0; top: 0; transform-origin: 38px 27px; animation: flap .32s ease-in-out infinite alternate; }
+  .shot { left: 94px; top: 58px; width: 30px; height: 4px; border-radius: 2px; background: #ff3b30; box-shadow: 0 0 10px 2px #ff3b30; animation: shot 1.2s linear infinite; }
+  .car { left: 0; bottom: 15px; width: 56px; height: 26px; animation: car 1.2s linear infinite; }
+  .boom { left: 188px; bottom: 6px; width: 48px; height: 48px; animation: boom 1.2s ease-out infinite; }
+  #loading p { margin: 0; color: #bbb; font: 200 12px -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-transform: uppercase; }
+  #loading p.build { margin-top: -12px; color: #666; font-size: 10px; }
+  @keyframes road { to { transform: translateX(-40px); } }
+  @keyframes hover { to { transform: translateY(8px); } }
+  @keyframes flap { from { transform: rotate(16deg) scaleY(1); } to { transform: rotate(-8deg) scaleY(-.55); } }
+  @keyframes shot { 0%, 14% { opacity: 0; transform: translate(0, 0) rotate(14deg); } 18% { opacity: 1; } 44% { opacity: 1; transform: translate(98px, 26px) rotate(14deg); } 46%, 100% { opacity: 0; transform: translate(98px, 26px) rotate(14deg); } }
+  @keyframes car { 0% { opacity: 0; transform: translateX(290px); } 8% { opacity: 1; } 45% { opacity: 1; transform: translateX(184px); } 46%, 100% { opacity: 0; transform: translateX(184px); } }
+  @keyframes boom { 0%, 43% { opacity: 0; transform: scale(.2); } 48% { opacity: 1; transform: scale(.9); } 72%, 100% { opacity: 0; transform: scale(1.5) translateX(-14px); } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/jsm/" } }</script>
 </head>
@@ -19,6 +39,20 @@
 <canvas id="view"></canvas>
 <div id="curtain"></div>
 <div id="title"></div>
+<div id="loading" role="status">
+  <div id="stage" aria-hidden="true">
+    <div class="road"></div><div class="dashes"></div>
+    <div class="car"><svg width="56" height="26" viewBox="0 0 56 26"><path fill="#e8e8e8" d="M2 18v-6l10-2 8-8h18l8 8 8 2v6z"/><path fill="#000" d="M17 10l5-5h6v5zM31 10V5h6l5 5z"/><circle cx="14" cy="20" r="5" fill="#000" stroke="#e8e8e8" stroke-width="2"/><circle cx="43" cy="20" r="5" fill="#000" stroke="#e8e8e8" stroke-width="2"/></svg></div>
+    <div class="boom"><svg width="48" height="48" viewBox="0 0 48 48"><path fill="#ff8a00" d="M24 2l5 12 12-7-6 13 12 5-12 4 7 12-13-6-4 11-5-11-13 7 7-13L2 24l13-4-7-13 12 7z"/><circle cx="24" cy="24" r="7" fill="#fff3c4"/></svg></div>
+    <div class="shot"></div>
+    <div class="bird">
+      <svg width="76" height="50" viewBox="0 0 76 50"><path fill="#e8e8e8" d="M4 24l20 2c6-6 18-7 26-3l8-6c5-2 10 1 10 5l8 4-9 2c-2 4-7 5-11 4-6 7-20 8-28 3l-12 3 4-6z"/><circle cx="62" cy="22" r="2" fill="#ff3b30"/></svg>
+      <svg class="wing" width="76" height="50" viewBox="0 0 76 50"><path fill="#ff3b30" d="M44 28C38 16 26 6 8 2l8 8-6-1 9 8-6 0c7 7 14 10 25 11z"/></svg>
+    </div>
+  </div>
+  <p>LOADING</p>
+  <p class="build">BUILD 6</p>
+</div>
 <script type="module" src="./src/main.js"></script>
 </body>
 </html>
