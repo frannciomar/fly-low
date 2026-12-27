@@ -5,8 +5,8 @@ import { BONE } from './birds.js';
 import { SHAPE as F } from './fx.js';
 
 // travel time in seconds | what remains on screen after the hit
-export const TIMING = { corte: [0.30, 0.34], grito: [0.30, 0.26], raio: [0.17, 0.50], garra: [0.32, 0.36], gelo: [0.32, 0.30], missil: [0.42, 0.10] };
-const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2;
+export const TIMING = { corte: [0.30, 0.34], grito: [0.30, 0.26], raio: [0.17, 0.50], garra: [0.32, 0.36], agua: [0.24, 0.42], missil: [0.42, 0.10] };
+const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
 const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
 export function createAttacks(fx, mascot, glow) {
@@ -90,16 +90,30 @@ export function createAttacks(fx, mascot, glow) {
         if (a > 0.02) fx.across(F.ring, x, y, z + (1 - u) * 2.5 * sc, r, r, 0, c.r * 1.4, c.g * 1.4, c.b * 1.4, a, 0.25, 0.1);
       }
     },
-    gelo(s, k, x, y, z, sc) { // breath of frost: a widening jet of mist with crystals tumbling in it
-      const c = tint(0.5), e = Math.min(1, k * 1.05), a0 = s.hit ? 1 - s.after : 1, cr = 0.75 + c.r * 0.2, cg = 0.95 + c.g * 0.2, cb = 1.15 + c.b * 0.2;
-      for (let i = 0; i < 22; i++) {
-        const h = hash(i + s.seed * 50), u = (i / 22 + s.t * 1.9 + h * 0.03) % 1; if (u > e) continue;
-        const w = 0.10 + u * (0.4 + 1.25 * sc), j = (hash(i * 3.1 + s.seed) - 0.5) * w * 0.8, j2 = (hash(i * 5.3 + s.seed) - 0.5) * w * 0.7, px = s.ax + (x - s.ax) * u + j, py = Math.max(s.ay + (y - s.ay) * u + j2, s.ground + w * 0.3), pz = s.az + (z - s.az) * u;
-        fx.sprite(F.mist, px, py, pz, w, w, h * 6 + s.t * 4, cr, cg, cb, a0 * 0.75 * Math.min(1, u * 9), 0.7, h);
-        if (i % 2) fx.sprite(F.shard, px + j2 * 1.4, py + j * 0.8, pz, w * 0.16, w * 0.09, h * 9 + s.t * 20, 1.4, 2.4, 3, a0, 0.3, 1);
+    agua(s, k, x, y, z, sc) { // water at cutting pressure: a hair-thin jet that arrives, then is drawn down through the target and along the road
+      const c = tint(0.35), day = 0.35 + 0.65 * fx.day.value, wr = (0.62 + c.r * 0.2) * day + c.r * 0.5, wg = (0.95 + c.g * 0.2) * day + c.g * 0.5, wb = (1.15 + c.b * 0.2) * day + c.b * 0.5;
+      const cutK = s.hit ? s.after : 0, off = s.hit ? clamp((1 - s.after) / 0.35, 0, 1) : 1, e = s.hit ? 1 : 1 - (1 - Math.min(1, k)) ** 1.6;
+      // the point where the water bites: from the roof to the asphalt in the first half of the cut, then on towards the rider
+      const down = Math.min(1, cutK * 2.2), tx = x + s.side * s.hw * (0.5 - down) * 0.7, ty = s.hit ? s.ground + (s.h * 1.15) * (1 - down) : y + s.h * 0.6, tz = z + Math.max(0, cutK - 0.45) * 26;
+      const px = s.ax + (tx - s.ax) * e, py = s.ay + (ty - s.ay) * e, pz = s.az + (tz - s.az) * e, w = 0.035 + 0.035 * sc, L = Math.hypot(px - s.ax, py - s.ay, pz - s.az);
+      fx.ribbon(2, s.ax, s.ay, s.az, px, py, pz, w * 2.6, wr * 0.55 * off, wg * 0.6 * off, wb * 0.65 * off, 0.35 * off, 0, 0, 1, -1); // haze torn off the jet
+      fx.ribbon(2, s.ax, s.ay, s.az, px, py, pz, w, wr * 1.9 * off, wg * 1.9 * off, wb * 1.9 * off, 0.9 * off, 0, 0, 1, -1);
+      for (let i = 0; i < 2; i++) fx.ribbon(1, s.ax, s.ay, s.az, px, py, pz, w * 0.5, wr * 1.4 * off, wg * 1.5 * off, wb * 1.6 * off, 0.5 * off, -s.t * 95 + i * Math.PI, clamp(0.03 + L * 0.0028, 0.03, 0.24), 1, -1);
+      for (let i = 0; i < 16; i++) { // drops and mist carried along it
+        const h = hash(i * 7.7 + s.seed * 31), u = (i / 16 + s.t * 3.1 + h * 0.04) % 1; if (u < 0.12) continue;
+        const r = (0.05 + 0.45 * sc * u) * (0.4 + h), a = h * TAU + s.t * 14, qx = s.ax + (px - s.ax) * u + Math.cos(a) * r, qy = Math.max(s.ay + (py - s.ay) * u + Math.sin(a) * r, s.ground + 0.05), qz = s.az + (pz - s.az) * u, n = (0.035 + 0.075 * h) * (0.3 + sc) * u;
+        fx.sprite(F.shard, qx, qy, qz, n * 3.2, n * 0.8, Math.atan2(py - s.ay, px - s.ax), wr * 1.5, wg * 1.6, wb * 1.7, off, 0.75, 0.6); if (i % 4 === 0) fx.sprite(F.mist, qx, qy, qz, n * 7, n * 7, a, wr, wg, wb, off * 0.35, 0.5, h);
       }
-      fx.ribbon(2, s.ax, s.ay, s.az, s.ax + (x - s.ax) * e, s.ay + (y - s.ay) * e, s.az + (z - s.az) * e, 0.10 * sc, cr * 1.3 * a0, cg * 1.5 * a0, cb * 1.7 * a0, 0.35 * a0, 0, 0, 1, -1);
-      fx.ground(F.mist, x, s.ground + 0.06, z + 3 * sc, 1.6 * sc, 7 * sc, 0, 1, 1.25, 1.4, a0 * clamp((k - 0.5) * 2, 0, 1), 0.9, hash(s.seed));
+      fx.sprite(F.star, s.ax, s.ay, s.az, 0.11, 0.11, s.t * 11, wr * 2, wg * 2, wb * 2, 0.6 * off, 0);
+      if (e > 0.75) { // spray fanning out of the bite
+        const g = (s.hit ? off : (e - 0.75) * 4), n = 10;
+        for (let i = 0; i < n; i++) { const h = hash(i * 3.3 + s.seed * 17 + Math.floor(s.t / 0.03) * 1.7), a = lerp(0.12, Math.PI - 0.12, i / (n - 1)) + (h - 0.5) * 0.3, r = (0.7 + 1.7 * h) * sc; fx.sprite(F.shard, px + Math.cos(a) * r * 0.55, py + Math.sin(a) * r * 0.55, pz + 0.3, r * 0.6, 0.045 * sc, a, wr * 1.7, wg * 1.8, wb * 1.9, g * 0.9, 0.7, 0.8); }
+        fx.sprite(F.glow, px, py, pz + 0.4, 0.7 * sc, 0.7 * sc, 0, wr * 1.6, wg * 1.8, wb * 2, g * 0.8, 0.2);
+      }
+      if (s.hit) { // the wet cut left on the asphalt
+        const l = 4 * sc * (0.4 + cutK); fx.ground(F.glow, x, s.ground + 0.06, z + 2 * sc * cutK, 0.55 * sc, l, 0, wr * 1.1, wg * 1.3, wb * 1.5, (1 - s.after * s.after) * 0.9, 0.45);
+        fx.ribbon(2, x + s.side * s.hw * 0.35, s.ground + s.h * 1.2, z + 0.2, x + s.side * s.hw * (0.5 - down) * 0.7, s.ground + s.h * 1.2 * (1 - down), z + 0.2, 0.07 * sc, wr * 2.6 * off, wg * 2.9 * off, wb * 3.2 * off, 0.4 * off, 0, 0);
+      }
     },
     missil(s, k, x, y, z, sc, dt) { // two micro missiles, each on its own arc
       if (s.hit) return;
@@ -128,10 +142,13 @@ export function createAttacks(fx, mascot, glow) {
     },
     raio(s, sc) { const p = fx.emit(F.glow, s.x, s.y + 1, s.z + 2, 5 * sc, 7 * sc, 0.11, 1.4, 1.9, 4, 0); p.a = 0.4; flash(s, 2.8 * sc, 2.4, 3, 5.5, 0.16); wash(s, 11 * sc, 1.6, 2, 3.2, 0.3); sparks(s, 34, 15, 0.055 * sc, 3.2, 3.8, 6, 1.3); for (let i = 0; i < 4; i++) { const q = fx.emit(F.smoke, s.x + rnd(-1, 1), s.y, s.z, 0.6 * sc, 1.8 * sc, 1.1, 0.2, 0.2, 0.22, 1); q.a = 0.5; q.vy = 2.5; q.rot = rnd(0, TAU); q.delay = 0.05; } },
     garra(s, sc) { const c = tint(2.2); flash(s, 1.8 * sc, c.r, c.g, c.b); const p = fx.emit(F.ring, s.x, s.y, s.z + 1, 4 * sc, 0.6 * sc, 0.28, c.r * 1.5, c.g * 1.5, c.b * 1.5, 0.2); p.plane = 1; wash(s, 4 * sc, c.r, c.g, c.b, 0.35); sparks(s, 14, 11, 0.06 * sc, 4, 2.8, 1.4); },
-    gelo(s, sc) {
-      flash(s, 2.4 * sc, 1.6, 2.6, 3.4);
-      for (let i = 0; i < 9; i++) { const p = fx.emit(F.mist, s.x + rnd(-1, 1) * s.hw, s.y + rnd(-0.3, 0.6), s.z + rnd(-1, 1), 0.8 * sc, 2.6 * sc, 0.9, 0.85, 1.05, 1.2, 0.85); p.vx = rnd(-1, 1) * 5 * sc; p.vy = rnd(0, 3) * sc; p.vz = -rnd(0, 10); p.drag = 2.5; p.a = 0.7; p.rot = rnd(0, TAU); }
-      for (let i = 0; i < 26; i++) { const z = rnd(0.10, 0.26) * sc, p = fx.emit(F.shard, s.x, s.y, s.z, z, z * 0.7, rnd(0.6, 1.3), rnd(0.5, 1), rnd(1.1, 1.7), rnd(1.6, 2.4), 0.75), a = rnd(0, TAU), v = rnd(3, 12) * Math.sqrt(sc); p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v - 8; p.vy = rnd(1, 9); p.g_ = 14; p.spin = rnd(-14, 14); p.rot = a; p.k = 1; p.floor = s.ground + 0.08; }
+    agua(s, sc) {
+      const d = 0.3 + 0.7 * fx.day.value, r = 0.8 * d, g = 1.05 * d, b = 1.2 * d; flash(s, 1.5 * sc, r * 1.6, g * 1.8, b * 2);
+      for (let i = 0; i < 34; i++) { // a crown of drops falls back on the road
+        const z = rnd(0.05, 0.11) * sc, a = rnd(0, TAU), v = rnd(4, 13) * Math.sqrt(sc), p = fx.emit(F.glow, s.x, s.y, s.z, z, z * 0.4, rnd(0.5, 1.1), r * 1.5, g * 1.6, b * 1.7, 0.7); p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v - 5; p.vy = rnd(3, 11); p.g_ = 17; p.drag = 0.5; p.long = rnd(1.4, 2.6); p.floor = s.ground + 0.05;
+      }
+      for (let i = 0; i < 7; i++) { const p = fx.emit(F.mist, s.x + rnd(-1, 1) * s.hw, s.y + rnd(-0.3, 0.7), s.z + rnd(-1, 1), 0.5 * sc, 1.9 * sc, 0.7, 0.85, 1, 1.08, 0.7); p.vx = rnd(-1, 1) * 6 * sc; p.vy = rnd(1, 4) * sc; p.vz = -rnd(0, 12); p.drag = 2.6; p.a = 0.5; p.rot = rnd(0, TAU); }
+      const p = fx.emit(F.ring, s.x, s.ground + 0.1, s.z, 0.6 * sc, 4.5 * sc, 0.5, r * 1.4, g * 1.5, b * 1.6, 0.4); p.plane = 2; p.a = 0.8;
     },
     missil(s, sc) {
       flash(s, 5 * sc, 5, 2.8, 1.2, 0.2); wash(s, 10 * sc, 3.4, 1.5, 0.5, 0.45);

@@ -142,7 +142,7 @@ function frame(now) {
 
   curtain.style.opacity = st.fade.toFixed(3);
   if (++frames === 3) { loading.classList.add('done'); setTimeout(() => loading.remove(), 500); }
-  title.style.opacity = st.phase === 'intro' ? Math.max(0, Math.min(1, st.phaseT / 1.0, (3.0 - st.phaseT) / 0.6)).toFixed(3) : '0';
+  title.style.opacity = st.phase === 'intro' ? Math.max(0, Math.min(1, (st.phaseT - 0.9) / 0.8, (4.6 - st.phaseT) / 0.7)).toFixed(3) : '0';
   requestAnimationFrame(frame);
 }
 requestAnimationFrame(frame);

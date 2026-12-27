@@ -46,7 +46,7 @@ export function create(ctx) {
     const s = open(t.id); aim(s, t);
     // never later than half of the time left before contact
     s.dur = clamp(Math.min(s.dur, (d / Math.max(state.speed + 22, 60)) * 0.55), 0.05, s.dur);
-    lunge = 1; if (s.kind === 'corte') { cut = 1; cutSide = -side; } if (s.kind === 'grito' || s.kind === 'gelo') jaw = Math.max(jaw, 1);
+    lunge = 1; if (s.kind === 'corte') { cut = 1; cutSide = -side; } if (s.kind === 'grito' || s.kind === 'agua') jaw = Math.max(jaw, 1);
     Object.assign(strikeEvent, { kind: s.kind, x: s.x, y: s.y, z: s.z, travel: s.dur }); events.emit('strike', { ...strikeEvent });
     call(5.5);
   }
@@ -96,7 +96,8 @@ export function create(ctx) {
     const th = Math.tan((ctx.camera.fov * Math.PI) / 360) * (ctx.width / ctx.height || 0.5);
     vis += ((here ? 1 : 0) - vis) * ease(here ? 2.6 : 3.5, real);
     const D = 3.35 + 0.25 * fold + 0.75 * lunge - 0.5 * over, wave = clock * 0.9;
-    const X = clamp(D * th * 0.51, 1.05, 2.3) + Math.sin(wave) * 0.06, Y = D * Math.tan(Math.max(0.3, (ctx.camera.fov * Math.PI) / 360 - 0.47)) + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 0.35 * over + (1 - vis) * 2.6 - Math.sin(phase) * 0.035 * o.amp;
+    const long = p.bike === 'noruega'; // the shark is long: lower and nearer the middle, or its tail leaves the screen
+    const X = clamp(D * th * 0.51, 1.05, 2.3) * (long ? 0.82 : 1) + Math.sin(wave) * 0.06, Y = D * Math.tan(Math.max(0.3, (ctx.camera.fov * Math.PI) / 360 - 0.47) - (long ? 0.11 : 0)) + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 0.35 * over + (1 - vis) * 2.6 - Math.sin(phase) * 0.035 * o.amp;
     const dx = road.dx(state.s), dy = road.dy(state.s);
     pos.set(road.x(state.s) + rx + k * X + dx * D, road.y(state.s) + ry + Y + dy * D, -D + (1 - vis) * 5);
     // high above the rider and seen from below: nose slightly down, banked, so the belly and the open wings show

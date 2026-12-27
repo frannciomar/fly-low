@@ -1,4 +1,5 @@
 // Shared art: rims, number plates, taxi sign. Painted in pixels, not in metres.
+import { drawLogo } from '../core/logo.js';
 import { px, PLATES } from './atlas.js';
 
 const RIMS = ['twin', 'five', 'star', 'steel', 'ten', 'blade'];
@@ -54,10 +55,10 @@ const FT = '"Helvetica Neue", Arial, sans-serif';
 function box(p, name, f) { const [x, y, w, h] = px[name]; p.g.save(); p.g.translate(x, y); p.m.save(); p.m.translate(x, y); p.g.textAlign = 'center'; p.g.textBaseline = 'middle'; f(p.g, p.m, w, h); p.g.restore(); p.m.restore(); }
 const word = (g, s, x, y, size, col, font = '900 italic', max) => { g.fillStyle = col; g.font = `${font} ${size}px ${FT}`; g.fillText(s, x, y, max); };
 function vanText(p) { box(p, 'vanT', (g, m, w, h) => { word(g, 'EXPRESSO', w * 0.5, h * 0.4, 92, '#173a86', '900 italic', w * 0.92); g.fillStyle = '#e06a10'; g.beginPath(); g.moveTo(40, h * 0.76); g.lineTo(w - 60, h * 0.76); g.lineTo(w - 72, h * 0.86); g.lineTo(28, h * 0.86); g.fill(); word(g, 'AROUND THE WORLD', w * 0.5, h * 0.94, 13, '#173a86', '700'); }); }
-function dest(p) { box(p, 'dest', (g, m, w, h) => { g.fillStyle = '#070707'; g.fillRect(0, 0, w, h); m.fillStyle = '#000'; m.fillRect(0, 0, w, h); word(g, '2000 FLY LOW', w / 2, h / 2 + 1, 33, '#ffb02a', '700'); g.fillStyle = 'rgba(0,0,0,.45)'; for (let i = 0; i < w; i += 3) g.fillRect(i, 0, 1, h); for (let i = 0; i < h; i += 3) g.fillRect(0, i, w, 1); }); }
+function dest(p) { box(p, 'dest', (g, m, w, h) => { g.fillStyle = '#070707'; g.fillRect(0, 0, w, h); m.fillStyle = '#000'; m.fillRect(0, 0, w, h); word(g, '2000 FLYLOW', w / 2, h / 2 + 1, 33, '#ffb02a', '700'); g.fillStyle = 'rgba(0,0,0,.45)'; for (let i = 0; i < w; i += 3) g.fillRect(i, 0, 1, h); for (let i = 0; i < h; i += 3) g.fillRect(0, i, w, 1); }); }
 function freight(p) { box(p, 'trailer', (g, m, w, h) => {
   g.fillStyle = '#c8102e'; g.beginPath(); g.moveTo(40, h); g.lineTo(230, h); g.lineTo(330, 0); g.lineTo(140, 0); g.fill(); g.fillStyle = '#14181f'; g.beginPath(); g.moveTo(245, h); g.lineTo(275, h); g.lineTo(375, 0); g.lineTo(345, 0); g.fill();
-  word(g, 'FLY LOW', 680, 92, 130, '#14181f', '900 italic', 580); word(g, 'WORLD FREIGHT', 680, 180, 40, '#c8102e', '700');
+  drawLogo(g, 680, 96, 520, '#14181f', '#c8102e'); word(g, 'WORLD FREIGHT', 680, 180, 40, '#c8102e', '700');
   for (let x = 0; x < w; x += 51.2) { g.fillStyle = 'rgba(0,0,0,.10)'; g.fillRect(x, 0, 1.4, h); g.fillStyle = 'rgba(255,255,255,.3)'; g.fillRect(x + 1.4, 0, 1, h); }
   const G = g.createLinearGradient(0, 0, 0, h); G.addColorStop(0, 'rgba(0,0,0,0)'); G.addColorStop(0.75, 'rgba(70,60,48,.05)'); G.addColorStop(1, 'rgba(70,60,48,.34)'); g.fillStyle = G; g.fillRect(0, 0, w, h); }); }
 function container(p) { box(p, 'container', (g, m, w, h) => {

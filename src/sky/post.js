@@ -108,7 +108,7 @@ varying vec2 vUv;
 uniform sampler2D tSrc, tDepth, tBloom, tRays, tGhost, tHalf, tAO, tEye;
 uniform vec2 uTexel, uVP;
 uniform int uTaps;
-uniform float uFxaa, uWarp, uHeat, uAO, uKey;
+uniform float uFxaa, uWarp, uHeat, uTanY, uAO, uKey;
 uniform float uAspect, uNear, uFar, uTravel, uEdge, uSlow, uImpact, uGhostMix, uBloom, uRays, uTime, uDark;
 uniform vec3 uRayCol;
 #include <tonemapping_pars_fragment>
@@ -135,6 +135,14 @@ vec3 crisp(vec2 uv) {
   return m;
 }
 
+float viewZ(vec2 uv) { return uNear * uFar / (uFar - texture2D(tDepth, uv).x * (uFar - uNear)); }
+
+float vnoise(vec2 p) {
+  vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
+  #define VH(c) fract(sin(dot(mod(c, 289.0), vec2(12.9898, 78.233))) * 43758.5453)
+  return mix(mix(VH(i), VH(i + vec2(1.0, 0.0)), f.x), mix(VH(i + vec2(0.0, 1.0)), VH(i + 1.0), f.x), f.y);
+}
+
 float shade(vec2 uv) {
   vec2 o = uTexel * 2.6;
   return 0.25 * (texture2D(tAO, uv + vec2(-o.x, -o.y * 0.5)).r + texture2D(tAO, uv + vec2(o.x * 0.5, -o.y)).r + texture2D(tAO, uv + vec2(o.x, o.y * 0.5)).r + texture2D(tAO, uv + vec2(-o.x * 0.5, o.y)).r);
@@ -145,10 +153,28 @@ void main() {
   float r = length(v * vec2(uAspect, 1.0));
   // at the top end the picture itself stretches away from the vanishing point
   vec2 uv = vUv - v * uWarp * smoothstep(0.12, 1.0, r);
-  // hot asphalt: the air shimmers in a thin band above the vanishing point
+  // Hot asphalt. Only what is far away and close to the horizon trembles: small, irregular, flattened cells of
+  // air rising, mostly bending the picture up and down. Near road, sky and cockpit side stay still.
+  float mirage = 0.0; vec2 mirageUv = uv;
   if (uHeat > 0.001) {
-    float b = (uv.y - uVP.y + 0.035) / 0.055, w = uv.y * 190.0 - uTime * 7.0;
-    uv += uHeat * exp(-b * b) * vec2(sin(w + sin(uv.x * 37.0 + uTime * 2.0) * 1.7), 0.6 * sin(w * 0.7 + uv.x * 60.0)) * 0.0028;
+    float dy = uVP.y - uv.y; // above 0: below the horizon
+    float band = smoothstep(-0.014, -0.002, dy) * (1.0 - smoothstep(0.018, 0.055, dy));
+    if (band > 0.0) {
+      float zh = viewZ(uv);
+      float far = smoothstep(35.0, 210.0, zh) * (1.0 - smoothstep(900.0, 1600.0, zh));
+      vec2 p = vec2(uv.x * uAspect * 95.0, uv.y * 330.0 - uTime * 2.6);
+      vec2 wob = vec2(vnoise(p + 17.3) + 0.5 * vnoise(p * 2.1 - vec2(0.0, uTime * 3.1)), vnoise(p) + 0.5 * vnoise(p * 2.1 + vec2(5.2, -uTime * 3.7))) / 1.5 - 0.5;
+      float gust = 0.65 + 0.7 * vnoise(vec2(uv.x * 7.0 - uTime * 0.35, uTime * 0.8));
+      vec2 q = uv + uHeat * band * far * gust * wob * vec2(0.0022, 0.0056);
+      float zq = viewZ(q);
+      if (zq > zh * 0.6) uv = q; // never drag something close into the distance
+      // inferior mirage: patches of the far road turn into a mirror of what stands above it, the "puddle" that runs away
+      float ground = smoothstep(0.03, 0.16, (zh - viewZ(uv - vec2(0.0, 0.004))) / zh);
+      float onRoad = 1.0 - smoothstep(9.0, 16.0, abs(uv.x - uVP.x) * 2.0 * uTanY * uAspect * zh);
+      float patchy = smoothstep(0.30, 0.72, vnoise(vec2(uv.x * uAspect * 38.0 + uTime * 0.25, uv.y * 420.0 - uTime * 1.4)));
+      mirage = uHeat * ground * onRoad * patchy * smoothstep(75.0, 170.0, zh) * (1.0 - smoothstep(600.0, 1100.0, zh)) * step(0.0, dy);
+      mirageUv = vec2(uv.x + wob.x * 0.004, uVP.y + dy * 1.4 + 0.002 + wob.y * 0.003);
+    }
   }
   v = uv - uVP;
   float zb = texture2D(tDepth, uv).x;
@@ -180,6 +206,8 @@ void main() {
     col = sum / wsum;
     if (uAO > 0.0) ao = (texture2D(tAO, uv - stepv * (0.17 * n)).r + texture2D(tAO, uv - stepv * (0.33 + 0.33 * n)).r + texture2D(tAO, uv - stepv * (0.67 + 0.33 * n)).r) / 3.0;
   }
+
+  if (mirage > 0.001) col = mix(col, min(texture2D(tSrc, mirageUv).rgb, vec3(16.0)), mirage * 0.8);
 
   if (uAO > 0.0) { ao = 1.0 - (1.0 - ao) * uAO; col *= mix(vec3(ao), vec3(1.0), 0.45 * (1.0 - ao) * col / (col + 0.35)); } // bright, lit surfaces bounce light back
 
@@ -253,7 +281,7 @@ export function createPost(renderer, mobile, first) {
   const mGhost = make('Ghost', GHOST, { tSrc: n(null), tHist: n(null), uVP: v2(), uKeep: n(0) });
   const U = {
     tSrc: n(null), tDepth: n(null), tBloom: n(null), tRays: n(null), tGhost: n(null), uTexel: v2(), uVP: v2(),
-    uAspect: n(1), uNear: n(0.1), uFar: n(6000), uTravel: n(), uEdge: n(), uSlow: n(), uImpact: n(), uGhostMix: n(), uBloom: n(0.2), uRays: n(), uTime: n(), uDark: n(), uTaps: n(8), uFxaa: n(0), uWarp: n(0), uHeat: n(0), tHalf: n(null), tAO: n(null), tEye: n(null), uAO: n(0), uKey: n(0.16),
+    uAspect: n(1), uNear: n(0.1), uFar: n(6000), uTravel: n(), uEdge: n(), uSlow: n(), uImpact: n(), uGhostMix: n(), uBloom: n(0.2), uRays: n(), uTime: n(), uDark: n(), uTaps: n(8), uFxaa: n(0), uWarp: n(0), uHeat: n(0), uTanY: n(1), tHalf: n(null), tAO: n(null), tEye: n(null), uAO: n(0), uKey: n(0.16),
     uRayCol: { value: new THREE.Vector3(1, 1, 1) }, toneMappingExposure: n(1),
   };
   const mFinal = make('Composite', FINAL, U);
@@ -337,7 +365,7 @@ export function createPost(renderer, mobile, first) {
       U.tHalf.value = half.texture; U.tEye.value = eye[0].texture; U.tAO.value = ao ? ao.texture : null; U.uAO.value = ao ? 0.85 : 0;
       U.tGhost.value = ghostLive ? ghost[0].texture : null;
       U.uTexel.value.set(1 / w, 1 / h); U.uVP.value.copy(p.vp); U.uAspect.value = W / H;
-      U.uNear.value = p.near; U.uFar.value = p.far; U.uRays.value = p.rays; U.uSlow.value = p.slow;
+      U.uNear.value = p.near; U.uFar.value = p.far; U.uRays.value = p.rays; U.uSlow.value = p.slow; U.uTanY.value = p.tanY;
       U.uGhostMix.value = ghostLive ? p.slow * 0.30 : 0; U.uTaps.value = tiers[tier].taps; U.uFxaa.value = tiers[tier].fxaa; U.toneMappingExposure.value = renderer.toneMappingExposure;
       renderer.setRenderTarget(null);
       renderer.clear();

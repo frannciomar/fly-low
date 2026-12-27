@@ -1,4 +1,4 @@
-# FLY LOW
+# FLYLOW RISING
 
 Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma volta ao mundo de 2.000 km.
 
@@ -13,8 +13,10 @@ Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma vo
 
 A 400 km/h o mascote da moto, um pássaro biônico, abre caminho destruindo veículos e polícia, à frente e de lado. O mascote é liberado com 10 km na moto.
 
-Seis superesportivas, cada uma com três pinturas: Kaze (grou, lâmina), Arara (arara, grito supersônico), Fulmine, elétrica (falcão, raio), Liberty (águia, garra magnética), Fjord (corvo, gelo) e Buran (coruja, mísseis). Os objetivos para liberar motos e pinturas ficam na aba Garagem do painel. A polícia tem nível de 1 a 5 estrelas e monta barricadas.
+Seis superesportivas, cada uma com três pinturas: Kaze (grou, lâmina), Arara (arara, grito supersônico), Fulmine, elétrica (falcão, raio), Liberty (águia, garra magnética), Fjord (tubarão, jato de água) e Buran (coruja, mísseis). Os objetivos para liberar motos e pinturas ficam na aba Garagem do painel. A polícia tem nível de 1 a 5 estrelas e monta barricadas.
 
 Todo o visual e o som são gerados em código (Three.js e WebAudio).
 
 © 2026 Franciomar Silva. Todos os direitos reservados. Three.js é distribuído sob a licença MIT (vendor/THREE-LICENSE).
+
+**Conquistas só no ARCADE**, com o trânsito fixo em automático. NORMAL é pilotagem livre, até com a pista vazia, e não desbloqueia nada.

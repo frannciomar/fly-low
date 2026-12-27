@@ -1,6 +1,7 @@
 // First-person cockpit: assembles fairing, controls, hands, instruments, mirrors and headlight.
 import * as THREE from 'three';
 import { GAME_NAME } from '../config.js';
+import { drawLogo } from '../core/logo.js';
 import { V, lerp, clamp, smooth, mat4, grid, sweep, Batch, bakeAO, setDetail } from './geo.js';
 import { createMaterials } from './materials.js';
 import { TFT_W, TFT_H, FORK_X, buildFairing, buildFrame, buildGlassEdge, glassGeometry, glassMaterial, buildNacelle, buildTank, buildYoke, DROPS } from './chassis.js';
@@ -37,7 +38,8 @@ function writeDecal(t, name) {
   const c = t.image;
   const g = c.getContext('2d'); g.clearRect(0, 0, 512, 96);
   g.font = 'italic 900 88px -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-  g.fillText(name, 256, 52, 490); t.needsUpdate = true;
+  if (name === GAME_NAME) drawLogo(g, 256, 48, 370); else g.fillText(name, 256, 52, 490);
+  t.needsUpdate = true;
 }
 
 export function create(ctx) {

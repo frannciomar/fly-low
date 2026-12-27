@@ -1,5 +1,5 @@
 // Single source of truth for the game's name, route and tuning.
-export const GAME_NAME = 'FLY LOW';
+export const GAME_NAME = 'FLYLOW RISING';
 export const AUTHOR = 'Franciomar Silva';
 export const CHECKPOINT_ENABLED = false; // paid feature, not reachable in the demo
 export const MAX_LIVES = 3;

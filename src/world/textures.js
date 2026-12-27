@@ -1,6 +1,7 @@
 // Every texture is generated here: data textures (asphalt, ground, waves) and canvas atlases (foliage, signs).
 import * as THREE from 'three';
 import { GAME_NAME } from '../config.js';
+import { drawLogo } from '../core/logo.js';
 import { rng, clamp, lerp, TAU } from './util.js';
 
 const canvas = (w, h) => { const c = document.createElement('canvas'); c.width = w; c.height = h; return c; };
@@ -257,10 +258,10 @@ export function signAtlas(scale = 1) {
       grad(w, h, '#0b1020', '#e2622a'); g.fillStyle = '#ffd27a'; g.beginPath(); g.arc(w * 0.72, h * 0.74, 48, 0, TAU); g.fill();
       g.fillStyle = '#0a0b10'; g.beginPath(); g.moveTo(0, h); g.lineTo(0, 190); g.lineTo(90, 150); g.lineTo(170, 196); g.lineTo(300, 160); g.lineTo(w, 214); g.lineTo(w, h); g.fill();
       g.strokeStyle = '#fff'; g.lineWidth = 5; g.beginPath(); g.moveTo(w * 0.46, h); g.lineTo(w * 0.6, 200); g.stroke();
-      text(GAME_NAME, w / 2, 92, 104, '#fff', { i: 1, w: 900, sp: 2, max: w - 40 }); text('AROUND THE WORLD IN TWO DAYS', w / 2, 158, 20, '#ffd9ae', { w: 600, sp: 3 });
+      drawLogo(g, w / 2, 80, 420, '#fff'); text('AROUND THE WORLD IN TWO DAYS', w / 2, 158, 20, '#ffd9ae', { w: 600, sp: 3 });
     }],
-    ['bbWhite', (w, h) => { g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8231f'; g.fillRect(0, h - 44, w, 44); text(GAME_NAME, w / 2, 98, 112, '#121212', { i: 1, w: 900, max: w - 40 }); text('THE ROAD NEVER ENDS', w / 2, h - 21, 22, '#fff', { w: 700, sp: 5 }); }],
-    ['bbNight', (w, h) => { g.fillStyle = '#05060c'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { g.strokeStyle = `rgba(${i % 2 ? '255,60,120' : '50,200,255'},.6)`; g.lineWidth = 3; g.beginPath(); g.moveTo(w / 2, 150); g.lineTo((i / 8) * w * 1.6 - w * 0.3, h); g.stroke(); } text(GAME_NAME, w / 2, 96, 108, '#ffffff', { i: 1, w: 900, glow: '#ff2f7d', blur: 30, max: w - 50 }); }],
+    ['bbWhite', (w, h) => { g.fillStyle = '#f3f1ec'; g.fillRect(0, 0, w, h); g.fillStyle = '#d8231f'; g.fillRect(0, h - 44, w, 44); drawLogo(g, w / 2, 106, 440, '#121212', '#d8231f'); text('THE ROAD NEVER ENDS', w / 2, h - 21, 22, '#fff', { w: 700, sp: 5 }); }],
+    ['bbNight', (w, h) => { g.fillStyle = '#05060c'; g.fillRect(0, 0, w, h); for (let i = 0; i < 9; i++) { g.strokeStyle = `rgba(${i % 2 ? '255,60,120' : '50,200,255'},.6)`; g.lineWidth = 3; g.beginPath(); g.moveTo(w / 2, 150); g.lineTo((i / 8) * w * 1.6 - w * 0.3, h); g.stroke(); } g.save(); g.shadowColor = '#ff2f7d'; g.shadowBlur = 30; drawLogo(g, w / 2, 96, 430, '#ffffff'); g.restore(); }],
     ['bbCoffee', (w, h) => { grad(w, h, '#3b2015', '#1c0e09'); g.fillStyle = '#f0e2cc'; g.beginPath(); g.arc(120, 128, 66, 0, TAU); g.fill(); g.fillStyle = '#5a2f1c'; g.beginPath(); g.arc(120, 128, 52, 0, TAU); g.fill(); g.fillStyle = '#c98f5a'; g.beginPath(); g.ellipse(120, 128, 24, 40, 0.5, 0, TAU); g.fill(); text('MADRUGA', 345, 98, 60, '#f6e7cf', { w: 800, max: 300 }); text('coffee before sunrise', 345, 156, 25, '#d8b48c', { w: 400, i: 1 }); }],
     ['bbTyre', (w, h) => { g.fillStyle = '#f2c811'; g.fillRect(0, 0, w, h); g.strokeStyle = '#141414'; g.lineWidth = 40; g.beginPath(); g.arc(w - 60, h - 20, 118, 0, TAU); g.stroke(); text('GRIPZEN', 190, 98, 68, '#141414', { i: 1, w: 900, max: 320 }); text('hold on to the horizon', 190, 156, 24, '#141414', { w: 500 }); }],
     ['bbAir', (w, h) => { grad(w, h, '#0f5e9c', '#8fd3ee'); g.fillStyle = '#fff'; g.beginPath(); g.moveTo(330, 170); g.lineTo(480, 88); g.lineTo(440, 176); g.lineTo(405, 164); g.fill(); text('LUMEN AIR', 175, 100, 54, '#fff', { w: 300, sp: 2, max: 320 }); text('or just take the road', 175, 150, 24, '#e7f6ff', { w: 400, i: 1 }); }],
@@ -286,10 +287,10 @@ export function signAtlas(scale = 1) {
   small('white', 6, (w, h) => { g.fillStyle = '#fff'; g.fillRect(0, 0, w, h); });
   small('dark', 7, (w, h) => { g.fillStyle = '#20242a'; g.fillRect(0, 0, w, h); });
   // vertical neon, 128 x 512 from y = 1472
-  const neon = [['FLY LOW', '#ff2d6f'], ['ラーメン', '#ff8a1f'], ['ホテル', '#2ad1ff'], ['カラオケ', '#ff3df0'], ['居酒屋', '#ffdc3a'], ['OPEN 24', '#38ff9c'], ['夜の道', '#8a6bff'], ['喫茶', '#ff5a36']];
+  const neon = [['FLYLOW', '#ff2d6f'], ['ラーメン', '#ff8a1f'], ['ホテル', '#2ad1ff'], ['カラオケ', '#ff3df0'], ['居酒屋', '#ffdc3a'], ['OPEN 24', '#38ff9c'], ['夜の道', '#8a6bff'], ['喫茶', '#ff5a36']];
   neon.forEach(([s, col], i) => cell('neon' + i, i * 128, 1472, 128, 512, (w, h) => {
     g.fillStyle = i % 3 === 1 ? '#f4efe4' : '#0c0d13'; g.fillRect(0, 0, w, h); g.strokeStyle = col; g.lineWidth = 7; g.strokeRect(9, 9, w - 18, h - 18);
-    const ch = i === 0 ? GAME_NAME.replace(' ', '') : s.replace(' ', ''), L = [...ch], st = (h - 60) / L.length;
+    const ch = i === 0 ? GAME_NAME.split(' ')[0] : s.replace(' ', ''), L = [...ch], st = (h - 60) / L.length;
     L.forEach((q, k) => text(q, w / 2, 30 + st * (k + 0.5), Math.min(76, st * 0.92), i % 3 === 1 ? '#c51c1c' : col, { w: 900, glow: i % 3 === 1 ? 0 : col, blur: 14 }));
   }));
   // shop fronts strip 1024 x 64 from y = 1984

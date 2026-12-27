@@ -42,8 +42,8 @@ const SCORE_K = CRASH.black / 5.2;
 const FIRST = ['windLow', 'windBody', 'asphalt', 'shift', 'click', 'crashHit', 'windHiss', 'visor', 'seam', 'pink', 'rumble', 'gravel', 'crashMetal', 'crashCar', 'crashGlass', 'crashRise', 'under', 'slowIn', 'heart', 'slowOut', 'scrub', 'irOpen'];
 
 // weapon of each mascot -> [launch, impact, volume of the impact]
-const WEAPON = { corte: ['goCorte', 'hitCorte', 1], grito: ['goGrito', 'hitGrito', 1], raio: ['goRaio', 'hitRaio', 1.25], garra: ['goGarra', 'hitGarra', 1.05], gelo: ['goGelo', 'hitGelo', 1], missil: ['goMissil', 'hitMissil', 1.2] };
-const VOICE = { grou: 1.7, arara: 0.95, falcao: 1.45, aguia: 0.9, corvo: 2.8, coruja: 2.1 }; // low voices need more to clear the wind at 400 km/h
+const WEAPON = { corte: ['goCorte', 'hitCorte', 1], grito: ['goGrito', 'hitGrito', 1], raio: ['goRaio', 'hitRaio', 1.25], garra: ['goGarra', 'hitGarra', 1.05], agua: ['goAgua', 'hitAgua', 1.1], missil: ['goMissil', 'hitMissil', 1.2] };
+const VOICE = { grou: 1.7, arara: 0.95, falcao: 1.45, aguia: 0.9, tubarao: 3, coruja: 2.1 }; // low voices need more to clear the wind at 400 km/h
 const PREVIEW = 1.7; // seconds of engine when a bike is picked in the menu with the engine off
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
@@ -170,7 +170,7 @@ export function create(ctx) {
       asphalt: loop('asphalt', fTyre), tyreF: P(fTyre.frequency, 700, 0.12), wetRoad: loop('wetRoad', fWet, 0.06), wetF: P(fWet.frequency, 14000, 0.1),
       gravel: loop('gravel', m.road, 0.05), rumble: loop('rumble', m.road, 0.03), scrub: loop('scrub', m.road, 0.06),
       rainAir: loop('rainAir', m.road, 0.5, false), rainRoad: loop('rainRoad', m.road, 0.3, false), dropsLight: loop('dropsLight', m.airBus, 0.4, false), dropsHeavy: loop('dropsHeavy', m.airBus, 0.4, false),
-      wings: loop('wings', wing.node, 0.25), wingP: P(wing.pan, 0, 0.25),
+      wings: loop('wings', wing.node, 0.25), swim: loop('swim', wing.node, 0.25), wingP: P(wing.pan, 0, 0.25),
       heart: loop('heart', m.pre, 0.12), slowA: loop('dropsSlow', m.pre, 0.35), slowB: loop('dropsSlow', m.pre, 0.35),
     };
     for (const n of ['birds', 'birdsBR', 'birdsJP', 'gulls', 'sea', 'city', 'insects', 'cicadas', 'frogs', 'bells']) g[n] = loop(n, m.ambience, 0.6, false);
@@ -366,7 +366,7 @@ export function create(ctx) {
     const pw = ctx.power || ctx.state.power;
     if (pw && ctx.state.options?.modo !== 'normal' && ctx.state.phase === 'riding') { // everything this bike's mascot can say or do
       const w = WEAPON[pw.kind], b = MASCOT[pw.bike];
-      for (const n of [w?.[0], w?.[1], b && b + 0, b && b + 1, 'powerOn', 'powerOff', 'wings']) if (n) buffer(n);
+      for (const n of [w?.[0], w?.[1], b && b + 0, b && b + 1, 'powerOn', 'powerOff', b === 'tubarao' ? 'swim' : 'wings']) if (n) buffer(n);
     }
     if ((ctx.weather.storm ?? stageStorm) > 0.05) for (const n of ['thunderA', 'crack', 'thunderNear', 'thunderB']) buffer(n); // ready before the first bolt
   }
@@ -540,7 +540,9 @@ export function create(ctx) {
 
     // -- mascot: four wing beats a second beside the shoulder, clearer once it goes to work --
     const pw = ctx.power || st.power, flying = pw && pw.ready && riding ? 1 : 0;
-    g.wings.set(flying * (pw.active ? 1.3 : 0.55), realDt); g.wings.rate((pw?.active ? 1.35 : 1.05) * (0.45 + 0.55 * tape)); g.wingP.set(side * 0.55);
+    const stroke = flying * (pw?.active ? 1.3 : 0.55), swims = MASCOT[pw?.bike] === 'tubarao';
+    g.swim.set(swims ? stroke * 1.2 : 0, realDt); g.swim.rate((pw?.active ? 1.3 : 1) * (0.45 + 0.55 * tape));
+    g.wings.set(swims ? 0 : stroke, realDt); g.wings.rate((pw?.active ? 1.35 : 1.05) * (0.45 + 0.55 * tape)); g.wingP.set(side * 0.55);
     if (songDue > 0 && (songDue -= realDt) <= 0) sing({ bike: pw?.bike });
 
     // -- space --

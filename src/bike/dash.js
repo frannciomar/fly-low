@@ -2,6 +2,7 @@
 // and, on the classic panel, the strip under the speedometer (top SH px of the canvas).
 import * as THREE from 'three';
 import { GAME_NAME, AUTHOR, MAX_LIVES, STAGES, CHECKPOINT_ENABLED } from '../config.js';
+import { drawLogo, LOGO_RATIO } from '../core/logo.js';
 import { OPTIONS, QUALITIES } from '../core/game.js';
 import { themeOf, themeFor } from './themes.js';
 import { BIKES } from '../core/garage.js';
@@ -122,10 +123,10 @@ export function createDash(ctx) {
       if (k > 0) { g.fillStyle = k < 1 ? C.accent : C.dim; g.fillRect(a, y, Math.max(3, len * k), h); }
     });
   };
-  const logo = (x, y, size, k = 1, align = 'center') => {
-    const [a, b] = GAME_NAME.split(' '), gap = size * 0.22, wa = width(a, size, 900, true), tot = wa + gap + width(b || '', size, 900, true), l = align === 'center' ? x - tot / 2 : x;
-    g.save(); g.beginPath(); g.rect(l - size * 0.1, y - size, (tot + size * 0.4) * k, size * 1.4); g.clip();
-    text(a, l, y, size, C.ink, { w: 900, italic: true }); text(b || '', l + wa + gap, y, size, C.accent, { w: 900, italic: true });
+  const logo = (x, y, size, k = 1, align = 'center') => { // y: baseline of FLYLOW
+    const wide = Math.min(size * 4.6, W - 2 * M), l = align === 'center' ? x - wide / 2 : x, high = wide / LOGO_RATIO, top = y - high * 0.66;
+    g.save(); g.beginPath(); g.rect(l - 4, top - 4, (wide + 8) * k, high + 8); g.clip();
+    drawLogo(g, l + wide / 2, top + high / 2, wide, C.ink, C.accent);
     g.restore();
   };
   const st0 = () => ctx.state;
@@ -179,7 +180,8 @@ export function createDash(ctx) {
       feedback(key, x + 12, y + 10, W / 2 - 24, CELL_H - 20);
       icon(key, x + M, y + 72, 88, C.accent);
       text(t_(NAME[key]), x + 162, y + 86, S.label, C.dim, { w: 500 });
-      value(key, x + 160, y + 160, S.value + 4, W / 2 - 186); pips(key, x + 162, y + 202);
+      value(key, x + 160, y + 160, S.value + 4, W / 2 - 186);
+      if (key === 'transito' && ctx.state.options.modo === 'arcade') { padlock(x + 178, y + 204, 34, C.dim); text('ARCADE', x + 208, y + 214, 30, C.dim, { w: 700 }); } else pips(key, x + 162, y + 202);
     });
   }
   function menuScreen() {

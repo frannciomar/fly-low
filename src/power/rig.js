@@ -54,9 +54,24 @@ export function createRig(scene) {
     r.setPosition(px, p[1], p[2]); r.multiply(t.makeTranslation(-px, -p[1], -p[2]));
     bones[i].multiplyMatrices(bones[parent], r);
   }
+  // a swimmer: the bend travels from the head to the tail fin and grows on the way; the fins only trim
+  function swim(o, P) {
+    const f = o.phase, A = o.amp, w = (lag, a) => Math.sin(f - lag) * a * A;
+    bones[0].makeRotationFromEuler(e.set(0, w(0.2, 0.05), w(0.6, 0.07), 'YXZ'));
+    bone(B.neck, B.body, P.neck, 1, 0, 0, 0); bone(B.head, B.body, P.head, 1, o.headP * 0.5, o.headY * 0.45 + w(-0.5, 0.11), 0); bone(B.jaw, B.head, P.jaw, 1, -0.62 * o.jaw, 0, 0);
+    bone(B.spine1, B.body, P.spine1, 1, o.tailP * 0.2, w(0.9, 0.17) + o.tailY * 0.5, 0); bone(B.spine2, B.spine1, P.spine2, 1, 0, w(1.6, 0.27) + o.tailY * 0.5, 0);
+    bone(B.tail, B.spine2, P.tail, 1, 0, w(2.3, 0.36) + o.tailY * 0.4, 0); bone(B.caudal, B.tail, P.caudal, 1, 0, w(3.0, 0.46), 0);
+    for (const q of [1, -1]) {
+      const k = o.cut * (q === o.cutSide ? 1 : 0.3);
+      bone(q > 0 ? B.wingR : B.wingL, B.body, P.S, q, 0.10 * Math.sin(f * 0.5) + o.incidence * 0.5, q * -(o.sweep + k * 0.4), q * (-0.10 + 0.10 * Math.sin(f * 0.5 + 0.6)));
+      bone(q > 0 ? B.pelvicR : B.pelvicL, B.spine1, P.pelvic, q, 0, q * -o.sweep * 0.5, q * 0.08 * Math.sin(f * 0.5 - 0.8));
+    }
+    u.uFlex.value = Math.cos(f * 0.5 + 0.6) * -0.05;
+  }
   // o: phase, amp, dihedral, sweep, incidence, cut (one wing slashes), neck/head pitch and yaw, jaw 0..1, tail pitch, legs
   function pose(o) {
-    const P = bird.pivots, A = o.amp, f = o.phase, s0 = Math.sin(f + 0.35 * Math.sin(f)), s1 = Math.sin(f - 0.75), s2 = Math.sin(f - 1.35);
+    const P = bird.pivots; if (bird.swim) return swim(o, P);
+    const A = o.amp, f = o.phase, s0 = Math.sin(f + 0.35 * Math.sin(f)), s1 = Math.sin(f - 0.75), s2 = Math.sin(f - 1.35);
     bones[0].identity();
     bone(B.neck, B.body, P.neck, 1, o.neckP, o.neckY, 0); bone(B.head, B.neck, P.head, 1, o.headP, o.headY, o.headR); bone(B.jaw, B.head, P.jaw, 1, -0.55 * o.jaw, 0, 0);
     for (const q of [1, -1]) {

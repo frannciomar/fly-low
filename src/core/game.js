@@ -73,6 +73,9 @@ export function createGame(canvas, events) {
   const garage = createGarage(state, events, local && q.has('unlock'));
   const open = (key, v) => (key === 'tema' ? garage.bikeOpen(v) : key === 'pintura' ? garage.skinOpen(state.options.tema, v) : true);
   for (const k of ['tema', 'pintura']) if (!open(k, state.options[k])) state.options[k] = OPTIONS[k][0];
+  // ARCADE always rides the traffic of each place: emptying the road would make the goals too easy.
+  const trafficLocked = () => state.options.modo === 'arcade';
+  if (trafficLocked()) state.options.transito = 'auto';
 
   // Every departure from the start line has its own weather, season and time of day.
   // Weather and temperature last for the opening straight; season and the hour shift last the whole journey.
@@ -123,11 +126,12 @@ export function createGame(canvas, events) {
   function cycleOption(key, dir = 1) {
     if (key === 'quality') return cycleQuality(dir);
     const list = OPTIONS[key];
-    if (!list) return;
+    if (!list || (key === 'transito' && trafficLocked())) return;
     let i = list.indexOf(state.options[key]);
     do i = (i + dir + list.length) % list.length; while (!open(key, list[i])); // locked bikes and paints are skipped
     state.options[key] = list[i];
     picked.delete(key);
+    if (trafficLocked() && state.options.transito !== 'auto') { state.options.transito = 'auto'; events.emit('option', { key: 'transito', value: 'auto' }); }
     if (key === 'tema' && !open('pintura', state.options.pintura)) { state.options.pintura = 'seria'; events.emit('option', { key: 'pintura', value: 'seria' }); }
     persist();
     events.emit('option', { key, value: state.options[key], dir });
@@ -265,7 +269,7 @@ export function createGame(canvas, events) {
     const throttle = (pointer || keyT) && (state.phase === 'riding' || state.phase === 'starting');
     state.throttle = throttle;
 
-    if (state.phase === 'intro' && state.phaseT > 3.6) setPhase('idle');
+    if (state.phase === 'intro' && state.phaseT > 4.6) setPhase('idle');
     if (state.phase === 'starting' && state.phaseT > 1.1) setPhase('riding');
     if (state.phase === 'crash' && state.phaseT > CRASH.end) respawn();
 
@@ -343,7 +347,7 @@ export function createGame(canvas, events) {
     state.day = state.clock >= 24 ? 2 : 1;
 
     // screen fade: 1 = black
-    const fadeTo = state.phase === 'crash' ? (state.phaseT > CRASH.black ? 1 : 0) : state.phase === 'intro' ? (state.phaseT < 3.0 ? 1 : 0) : 0;
+    const fadeTo = state.phase === 'crash' ? (state.phaseT > CRASH.black ? 1 : 0) : state.phase === 'intro' ? (state.phaseT < 0.35 ? 1 : 0) : 0;
     const rate = state.phase === 'crash' ? 14 : 0.9;
     state.fade += Math.sign(fadeTo - state.fade) * Math.min(Math.abs(fadeTo - state.fade), dt * rate);
 

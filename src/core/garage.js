@@ -8,7 +8,7 @@ export const BIKES = {
   brasil: { name: 'Arara', country: 'Brasil', mascot: 'Arara', power: 'grito', powerName: 'Grito supersônico', goal: { stat: 'km', need: 25, text: 'Rode 25 km no total' } },
   italia: { name: 'Fulmine', country: 'Itália', mascot: 'Falcão', power: 'raio', powerName: 'Raio', goal: { stat: 'fastS', need: 40, text: 'Some 40 s acima de 400 km/h' } },
   eua: { name: 'Liberty', country: 'EUA', mascot: 'Águia', power: 'garra', powerName: 'Garra magnética', goal: { stat: 'police', need: 3, text: 'Derrube 3 policiais' } },
-  noruega: { name: 'Fjord', country: 'Noruega', mascot: 'Corvo', power: 'gelo', powerName: 'Sopro de gelo', goal: { stat: 'journey', need: 80, text: 'Rode 80 km em uma só jornada' } },
+  noruega: { name: 'Fjord', country: 'Noruega', mascot: 'Tubarão', power: 'agua', powerName: 'Jato de água', goal: { stat: 'journey', need: 80, text: 'Rode 80 km em uma só jornada' } },
   russia: { name: 'Buran', country: 'Rússia', mascot: 'Coruja', power: 'missil', powerName: 'Mísseis', goal: { stat: 'destroyed', need: 100, text: 'Destrua 100 veículos' } },
 };
 export const BIKE_IDS = Object.keys(BIKES);
@@ -26,6 +26,9 @@ export function createGarage(state, events, unlockAll = false) {
   d.bike ||= {};
   d.got ||= {}; // 'bike:id', 'mascot:id', 'skin:id:paint'
   for (const id of BIKE_IDS) d.bike[id] ||= { km: 0, destroyed: 0 };
+  // Goals are an ARCADE thing: NORMAL is a free ride (even on an empty road) and nothing done there counts.
+  const counting = () => state.options.modo === 'arcade';
+  d.run ||= { km: (state.odometer || 0) / 1000, at: state.odometer || 0 }; // ARCADE kilometres of this journey
 
   const has = (k) => unlockAll || !!d.got[k];
   const bikeOpen = (id) => !BIKES[id].goal || has('bike:' + id);
@@ -67,13 +70,17 @@ export function createGarage(state, events, unlockAll = false) {
     publish();
   }
 
-  events.on('destroyed', () => { d.total.destroyed++; d.bike[state.options.tema].destroyed++; if (state.options.tema) check(); });
-  events.on('policeDown', () => { d.total.police++; check(); });
+  events.on('destroyed', () => { if (!counting()) return; d.total.destroyed++; d.bike[state.options.tema].destroyed++; if (state.options.tema) check(); });
+  events.on('policeDown', () => { if (!counting()) return; d.total.police++; check(); });
 
   let t = 0;
   function ride(metres, seconds, fast) {
+    if (state.odometer < d.run.at) d.run.km = 0; // a new journey started
+    d.run.at = state.odometer;
+    if (!counting()) return;
+    d.run.km += metres / 1000;
     d.total.km += metres / 1000; d.bike[state.options.tema].km += metres / 1000;
-    d.total.journey = Math.max(d.total.journey, state.odometer / 1000);
+    d.total.journey = Math.max(d.total.journey, d.run.km);
     if (fast) d.total.fastS += seconds;
     t += seconds;
     if (t > 1) { t = 0; check(); save(); }

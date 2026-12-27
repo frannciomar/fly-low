@@ -28,15 +28,15 @@ const BEND = `uniform vec4 uHit; uniform vec4 uDmg; // local impact point, side 
     return q;
   }`;
 
-// arcade destruction (see havoc.js): vehicle broken into rigid pieces, cut, burnt, frozen or gripped
+// arcade destruction (see havoc.js): vehicle broken into rigid pieces, cut, burnt or gripped
 const HAVOC_V = `attribute vec4 aChunk; attribute vec4 iFx; varying vec3 vLoc; varying vec4 vFx; varying vec3 vCam; varying vec3 vChunk;
   vec3 hRot(vec3 p, vec3 a, float w) { float c = cos(w), s = sin(w); return p * c + cross(a, p) * s + a * dot(a, p) * (1.0 - c); }
   vec3 hMove(vec3 p, float w) {
-    float k = iFx.x, t = iFx.y; t = k < 0.5 || abs(k - 3.0) < 0.5 ? 0.0 : k > 3.5 && k < 4.5 ? max(0.0, t - 0.24) : k > 1.5 && k < 2.5 ? max(0.0, t - 0.25) * 0.3 : t;
+    float k = iFx.x, t = iFx.y; t = k < 0.5 || (k > 2.5 && k < 4.5) ? 0.0 : k > 1.5 && k < 2.5 ? max(0.0, t - 0.25) * 0.3 : t;
     if (t <= 0.0) return p;
     vec3 c = aChunk.xyz, h = fract(vec3(aChunk.w * 7.13, aChunk.w * 13.7, aChunk.w * 29.3) + iFx.z), ax = normalize(h - 0.5 + vec3(0.01, 0.02, 0.0));
     vec3 q = hRot(p - w * c, ax, t * (3.0 + 11.0 * h.y)); if (w < 0.5) return q;
-    float pw = k < 1.5 ? 1.0 : k < 2.5 ? 0.4 : k < 4.5 ? 0.62 : 1.15;
+    float pw = k < 1.5 ? 1.0 : k < 2.5 ? 0.4 : 1.15;
     vec3 o = c - vec3(0.0, 0.35, 0.0), v = vec3(o.x * 5.5 + sign(o.x) * 2.5, 2.0 + 6.0 * h.x + o.y * 2.2, o.z * 1.6) + (h - 0.5) * 6.0;
     if (k < 1.5) v.z -= iFx.w * (9.0 + 16.0 * h.z); if (k > 4.5) v.y += 2.5 + 3.0 * h.z;
     float run = (1.0 - exp(-1.6 * t)) / 1.6; vec3 m = c + v * pw * vec3(run, t, run); m.y -= 6.5 * t * t; q += m; q.y = max(q.y, 0.03 + 0.05 * h.x); return q;
@@ -48,18 +48,18 @@ const HAVOC_F = `varying vec3 vLoc; varying vec4 vFx; varying vec3 vCam; varying
     float k = vFx.x, t = vFx.y; hGlow = vec3(0.0); bool back = !gl_FrontFacing;
     c = mix(c, vec3(0.012, 0.014, 0.016), glass); // lights out, cabins empty
     if (back) { c = vec3(0.05, 0.052, 0.056) + 0.05 * hN(vLoc * 9.0); r = 0.55; m = 0.5; paint = 0.0; }
-    if (k < 0.5) { // cut: a leaning plane through the middle; behind it the section of the body, hot along the edge
-      vec3 n = normalize(vec3(1.0, (vFx.z - 0.5) * 0.7, 0.0)); vec3 o = vec3(0.0, 0.7, 0.0); float d = dot(vLoc - o, n) * vFx.w; if (d < 0.0) discard;
-      float heat = exp(-t * 1.5); hGlow = vec3(5.0, 0.75, 0.28) * exp(-d * 26.0) * heat;
+    if (k < 0.5 || abs(k - 4.0) < 0.5) { // cut by the blade (upright, hot edge) or by the water jet (level, cold and wet); behind it the section of the body
+      bool wet = k > 0.5; vec3 n = normalize(wet ? vec3(0.22, 1.0, 0.05) : vec3(1.0, (vFx.z - 0.5) * 0.7, 0.0)), o = vec3(0.0, wet ? vFx.z : 0.7, 0.0); float d = dot(vLoc - o, n) * vFx.w; if (d < 0.0) discard;
+      float heat = exp(-t * 1.5); vec3 edge = wet ? vec3(0.75, 1.15, 1.35) : vec3(5.0, 0.75, 0.28); hGlow = edge * exp(-d * (wet ? 24.0 : 26.0)) * heat;
+      if (wet) { float s = hN(vec3(vLoc.x * 16.0, vLoc.y * 2.2 + t * 7.0, vLoc.z * 16.0)); c *= 0.62; r = mix(r, 0.06, 0.8); c = mix(c, vec3(0.7, 0.86, 0.92), smoothstep(0.6, 0.9, s) * exp(-t * 1.2) * 0.22); }
       if (back) { vec3 e = vLoc - vCam; float den = dot(e, n); vec3 p = vCam + e * (dot(o - vCam, n) / (abs(den) < 1e-4 ? 1e-4 : den)); float rim = length(p - vLoc);
-        float rib = step(0.8, fract(p.z * 1.7)) + step(0.86, fract(p.y * 4.0)), cab = smoothstep(0.55, 0.62, p.y); c = mix(vec3(0.2, 0.205, 0.215), vec3(0.055, 0.05, 0.048), cab) * (1.0 - 0.45 * min(1.0, rib)) * (0.75 + 0.5 * hN(p * 14.0)); r = 0.42; m = 0.65;
-        hGlow = (vec3(5.0, 0.8, 0.3) * exp(-rim * 9.0) + vec3(0.7, 0.05, 0.02) * (0.25 + 0.75 * hN(p * 6.0))) * heat; }
+        float rib = step(0.8, fract(p.z * 1.7)) + step(0.86, fract((wet ? p.x : p.y) * 4.0)), cab = wet ? 0.6 : smoothstep(0.55, 0.62, p.y); c = mix(vec3(0.2, 0.205, 0.215), vec3(0.055, 0.05, 0.048), cab) * (1.0 - 0.45 * min(1.0, rib)) * (0.75 + 0.5 * hN(p * 14.0)); r = wet ? 0.12 : 0.42; m = 0.65;
+        hGlow = (edge * exp(-rim * 9.0) + (wet ? vec3(0.02, 0.09, 0.13) : vec3(0.7, 0.05, 0.02)) * (0.25 + 0.75 * hN(p * 6.0))) * heat; }
     } else if (k < 1.5) { float f = exp(-t * 9.0); hGlow = vec3(0.55, 0.8, 0.3) * f * step(0.5, fract(length(vLoc) * 2.0 - t * 14.0)); }
     else if (k < 2.5) { // burnt from inside out
       float n = 0.65 * hN(vLoc * 3.4 + vFx.z * 9.0) + 0.35 * hN(vLoc * 12.0), b = t * 1.05 - 0.08, e = n - b; if (e < 0.0) discard;
       float ch = smoothstep(0.42, 0.1, e); c = mix(c, vec3(0.012), ch); r = mix(r, 0.95, ch); m *= 1.0 - ch; paint *= 1.0 - ch; hGlow = vec3(1.2, 2.2, 7.0) * smoothstep(0.045, 0.0, e) + vec3(3.4, 0.7, 0.08) * smoothstep(0.13, 0.04, e) * 0.5 + vec3(1.6, 2.2, 4.0) * exp(-t * 16.0);
     } else if (k < 3.5) { float f = smoothstep(1.3, 0.5, t), w = smoothstep(0.75, 1.0, sin(vLoc.y * 16.0 + vLoc.z * 5.0 - t * 38.0)); hGlow = vec3(0.16, 0.26, 1.7) * f * (0.12 + w); }
-    else if (k < 4.5) { float g = smoothstep(0.0, 0.2, t + 0.12 * (hN(vLoc * 4.0) - 0.5)), n = hN(vLoc * 9.0), v = smoothstep(0.06, 0.0, abs(hN(vLoc * 3.1 + 7.0) - 0.5)); vec3 ice = mix(vec3(0.3, 0.56, 0.7), vec3(0.86, 0.95, 1.0), clamp(n * 0.8 + v * 0.6, 0.0, 1.0)); c = mix(c, ice, g * 0.93); r = mix(r, 0.12 + 0.35 * n, g); m *= 1.0 - g; paint = mix(paint, 1.0, g); hGlow = vec3(0.13, 0.27, 0.34) * g * (1.0 + 2.0 * v); }
     else { float n = hN(vLoc * 5.0 + vFx.z * 5.0), ch = smoothstep(0.0, 0.12, t) * smoothstep(0.75, 0.3, n); c = mix(c, vec3(0.014), min(1.0, ch + 0.45)); r = mix(r, 0.95, 0.8); m *= 0.3; paint *= 0.3; hGlow = vec3(4.6, 1.0, 0.12) * (smoothstep(0.08, 0.0, abs(n - 0.5)) + (back ? 0.8 : 0.0)) * exp(-t * 2.3) + vec3(4.0, 2.2, 0.8) * exp(-t * 13.0); }
   }`;
 

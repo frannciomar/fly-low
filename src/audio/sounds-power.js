@@ -1,4 +1,4 @@
-// Arcade mode: the bionic birds (each one sings like its own species, with a thin touch of metal), their weapons,
+// Arcade mode: the bionic mascots (each one sounds like its own species, with a thin touch of metal; the shark swims in the air), their weapons,
 // and the power waking up and going to sleep. audio.js plays them on mascotCall, strike, destroyed, powerOn/Off, unlock.
 import { TAU, rnd, wn, range, clamp, normalise, stereo, filt, band, mix, drive, unit, wander, stamp, strike, space, hann, fadeEnd } from './synth.js';
 
@@ -65,11 +65,23 @@ const BIRDS = {
     if (!v) for (const [t, f] of [[0, 2500], [0.15, 2750], [0.29, 2900]]) call(d, r, t, 0.1, { f: (u) => f * (1.1 - 0.25 * u), sharp: 1.6, chaos: 0.12, breath: 0.12, throat, up: 0.01, down: 0.04, amp: 0.6 }); // the short whistles before it
     call(d, r, v ? 0 : 0.46, dur, { f: (u, t) => top * (0.72 + 0.28 * ease(u, 0, 0.09) - 0.16 * ease(u, 0.1, 0.62) - 0.24 * ease(u, 0.6, 1)) * (1 + 0.012 * S(TAU * 31 * t)), sharp: 1.9, chaos: 0.5, half: 0.22, breath: 0.42, throat, env: (u) => 1 - 0.55 * ease(u, 0.55, 1), up: 0.03, down: 0.2, amp: 1 });
   }, [4100, 5600, 7300]),
-  // raven: deep, wooden kraa, three times
-  corvo: (v) => bird(1.8, (d, r) => {
-    const throat = [[1080, 3, 1], [1650, 3.2, 0.75], [620, 2.4, 0.5], [2750, 2.4, 0.75]];
-    for (const [t, dur, f, a] of v ? [[0, 0.46, 330, 1], [0.66, 0.6, 300, 1]] : [[0, 0.33, 345, 0.95], [0.5, 0.34, 330, 1], [1.02, 0.48, 305, 0.95]]) call(d, r, t, dur, { f: (u) => f * (0.9 + 0.16 * ease(u, 0, 0.18) - 0.2 * ease(u, 0.5, 1)), sharp: 9, chaos: 0.6, half: 0.5, rattle: [52, 0.35], breath: 0.16, throat, up: 0.016, down: 0.08, amp: a });
-  }, [1900, 3300, 4800]),
+  // shark: a roar from under the water, swallowed and bubbling, with a sonar ping going out and coming back
+  tubarao: (v) => {
+    const sec = 2.6, n = Math.floor(RATE * sec), d = new Float32Array(n), ch = stereo(RATE, sec), dur = v ? 1.25 : 1.5;
+    const roar = (t, len, f, a) => call(d, RATE, t, len, { f: (u) => f * (0.8 + 0.5 * ease(u, 0, 0.22) - 0.55 * ease(u, 0.4, 1)), sharp: 11, chaos: 0.75, half: 0.55, rattle: [23, 0.45], breath: 0.3, throat: [[190, 1.8, 1], [430, 2.2, 0.9], [820, 2.4, 1], [1350, 2.6, 0.4]], env: (u) => 1 - 0.5 * ease(u, 0.6, 1), up: 0.07, down: 0.35, amp: a });
+    if (v) { roar(0, 0.36, 88, 0.75); roar(0.42, dur, 74, 1); } else roar(0, dur, 82, 1);
+    const wet = wander(n, sec * 17, 0.35, 1, 1.3); // the water closes over the mouth and lets go
+    for (let i = 0; i < n; i++) d[i] *= wet[i];
+    unit(d); drive(d, 0.8); filt(d, RATE, 'lp', 1700, 0.8, 0, false);
+    for (const x of ch) mix(x, d);
+    for (let k = 0; k < 46; k++) { const f = range(260, 900), t = 0.1 + 1.6 * rnd(); stamp(ch, RATE, t, range(0.03, 0.08), range(-0.8, 0.8), (x, u) => 0.42 * hann(Math.sqrt(u)) * S(TAU * f * x * (1 + 5 * x)), false); } // bubbles
+    const plate = new Float32Array(n); for (const f of [1700, 2650]) mix(plate, filt(d.slice(), RATE, 'bp', f, 30, 0, false), 1); unit(plate);
+    ch.forEach((x, c) => mix(x, plate, c ? 0.09 : 0.12));
+    const ping = (t, a, pan) => tone(ch, t, 0.7, pan, () => 1460, (u, x) => a * Math.min(1, x * 300) * Math.exp(-x * 7));
+    const at = v ? 1.2 : 0.95; ping(at, 1.7, 0); ping(at + 0.42, 0.75, 0.7); ping(at + 0.74, 0.35, -0.7);
+    space(ch, RATE, 0.9, 0.45, 1600, false);
+    return { rate: RATE, ch: normalise(fadeEnd(ch, RATE, 0.3), 0.24, 0.95) };
+  },
   // snowy owl: low gruff hoots, two or three in a row
   coruja: (v) => bird(1.95, (d, r) => {
     const throat = [[285, 2.4, 1], [570, 2.6, 0.55], [900, 2.4, 0.3]];
@@ -174,20 +186,26 @@ const WEAPONS = {
     swish(ch, 0.62, 0.55, 380, 2400, 1.1, 0, 0.8); for (const [t, a] of [[1.2, 11], [1.46, 6], [1.66, 4]]) clang(ch, t, 0.7, a, range(80, 150), 12); bits(ch, 1.2, 0.9, 80, 2300, 7000, 1.2);
     return done(ch, 0.24);
   },
-  goGelo() { // a breath of the north
-    const ch = stereo(RATE, 1.1);
-    wash(ch, 0, 1.05, 1800, 12000, (u) => Math.min(1, u * 7) * (1 - u) ** 1.3, 0.9, 5200); wash(ch, 0, 1, 240, 900, (u) => hann(u * 0.8 + 0.1), 0.5);
-    for (let k = 0; k < 40; k++) { const f = range(4200, 9800); stamp(ch, RATE, 0.05 + 0.8 * rnd(), 0.14, range(-1, 1), (t, u) => 0.09 * (1 - u) * Math.exp(-t * 26) * S(TAU * f * t), false); }
-    return done(ch, 0.15, 0.4, 8000, 0.9, 0.25);
+  goAgua() { // valves slam open, the pump screams for an instant, and the jet leaves like a blade
+    const ch = stereo(RATE, 1.15);
+    clang(ch, 0, 0, 5, 300, 26, 9, 0.3); tone(ch, 0, 0.16, 0, (u) => 240 + 1900 * u * u, (u) => 0.45 * u, square);
+    boom(ch, 0.13, 78, 1.3, 11, 0.4); wash(ch, 0.13, 0.95, 2200, 14000, (u) => Math.min(1, u * 60) * (1 - u) ** 1.6, 1.15, 6200); // needle-thin, 4000 bar
+    wash(ch, 0.13, 0.9, 380, 2200, (u) => Math.min(1, u * 40) * (1 - u) ** 2.4, 0.7, 950);
+    swish(ch, 0.13, 0.6, 7600, 1500, 0.8, 0.2, 0);
+    return done(ch, 0.19, 0.3, 5200, 0.85, 0.25);
   },
-  hitGelo() { // it freezes with a run of cracks, holds for an instant, and bursts
-    const ch = stereo(RATE, 2.6), at = 0.36;
-    wash(ch, 0, 0.36, 2600, 13000, (u) => Math.min(1, u * 10) * (1 - 0.6 * u), 0.55);
-    for (let k = 0; k < 120; k++) { const t = at * Math.sqrt(rnd()); strike(ch, RATE, t, range(-0.8, 0.8), range(0.8, 3.4), 0.0004, [[range(1800, 7200), 330, 1], [range(700, 1400), 240, 0.5]], 0.03, false, 0.8); }
-    wash(ch, at, 0.5, 1200, 13000, (u) => (1 - u) ** 5, 2.1, 4300); boom(ch, at, 74, 1.4, 8, 0.7); clang(ch, at, 0, 8, 150, 17);
-    for (let k = 0; k < 150; k++) { const t = at + 1.8 * rnd() ** 1.9, f = range(1500, 7400), q = range(16, 46), a = range(0.05, 0.24); stamp(ch, RATE, t, 0.22, range(-1, 1), (x, u) => a * (1 - u) * Math.exp(-x * q) * (S(TAU * f * x) + 0.5 * S(TAU * f * 2.757 * x) * Math.exp(-x * q)), false); }
-    bits(ch, at + 0.1, 1.7, 170, 900, 5200, 1.7, 190);
-    return done(ch, 0.23, 0.4, 6500);
+  hitAgua() { // the jet meets steel: a hiss that saws, the sheet parts, a wall of water falls on what is left
+    const ch = stereo(RATE, 2.8);
+    wash(ch, 0, 0.07, 500, 13000, (u) => (1 - u) ** 2, 2.3); boom(ch, 0, 60, 1.6, 7, 0.8); clang(ch, 0, 0, 12, 118, 12);
+    wash(ch, 0.01, 0.46, 2400, 13000, (u) => Math.min(1, u * 20) * (1 - 0.5 * u) * Math.min(1, (1 - u) * 6) * (0.75 + 0.25 * S(u * 190)), 1.2, 5200); // cutting
+    for (let k = 0; k < 80; k++) strike(ch, RATE, 0.02 + 0.44 * rnd(), range(-0.6, 0.6), range(0.8, 2.6), 0.0006, [[range(1500, 4800), 170, 1]], 0.04, false, 0.5);
+    for (const d of ch) { // the splash: a body of water, then heavy drops
+      const s = Math.floor(0.42 * RATE), m = d.length - s, lo = unit(band(m, RATE, 140, 1100)), hi = unit(band(m, RATE, 1100, 9000)), w = wander(m, 130, 0.25, 1.3, 1.4);
+      for (let i = 0; i < m; i++) { const t = i / RATE; d[s + i] += Math.min(1, t * 35) * (lo[i] * w[i] * 1.5 * Math.exp(-t * 3.4) + hi[i] * w[i] * 0.95 * Math.exp(-t * 2.3)); }
+    }
+    for (let k = 0; k < 150; k++) { const f = range(420, 2300), t = 0.6 + 1.8 * rnd() ** 1.4; stamp(ch, RATE, t, range(0.012, 0.045), range(-1, 1), (x, u) => 0.35 * (1 - (t - 0.6) / 2.3) * hann(Math.sqrt(u)) * S(TAU * f * x * (1 + 6 * x)), false); }
+    for (const [t, p, a] of [[0.46, -0.7, 9], [0.62, 0.7, 9], [1.02, -0.8, 4], [1.2, 0.8, 4]]) { clang(ch, t, p, a, range(85, 140), 13); clang(ch, t, p, a * 0.5, range(400, 640), 16, 9, 0.4); }
+    return done(ch, 0.25, 0.4, 4200, 0.85, 0.7);
   },
   goMissil() { // ejection, ignition, gone
     const ch = stereo(RATE, 1.5);
@@ -232,8 +250,14 @@ const OTHER = {
     for (let k = 0; k < 8; k++) for (let j = 0; j < 7; j++) strike(ch, RATE, (k + 0.6) / 4 + j * 0.007 + range(0, 0.003), range(-0.6, 0.6), range(1, 2.2) * (1 - j * 0.1), 0.0004, [[range(2600, 3400), 90, 1], [range(4700, 6300), 130, 0.7], [range(7600, 9400), 200, 0.4]], 0.09, true, 0.3);
     return { rate: RATE, ch: normalise(ch, 0.14) };
   },
+  swim() { // the shark has no wings: slow strokes of the tail through water, a hydraulic joint at each turn
+    const sec = 2.4, ch = stereo(RATE, sec), n = ch[0].length;
+    ch.forEach((d, c) => { const body = unit(band(n, RATE, 130, 900)), foam = unit(band(n, RATE, 900, 5200)), w = wander(n, 60, 0.6, 1.2); for (let i = 0; i < n; i++) { const p = (i / RATE / 0.6 + c * 0.12) % 1, s = hann(p) ** 1.4; d[i] = (body[i] * s + foam[i] * 0.3 * s * s) * w[i]; } });
+    for (let k = 0; k < 4; k++) { stamp(ch, RATE, k * 0.6 + 0.02, 0.16, k & 1 ? 0.5 : -0.5, (t, u) => 0.3 * hann(u) * square(TAU * t * (150 + 260 * t))); for (let j = 0; j < 5; j++) { const f = range(380, 1100); stamp(ch, RATE, k * 0.6 + range(0.2, 0.55), 0.05, range(-0.8, 0.8), (x, u) => 0.5 * hann(Math.sqrt(u)) * S(TAU * f * x * (1 + 5 * x))); } }
+    return { rate: RATE, ch: normalise(ch, 0.14) };
+  },
 };
 
-export const MASCOT = { japao: 'grou', brasil: 'arara', italia: 'falcao', eua: 'aguia', noruega: 'corvo', russia: 'coruja' };
+export const MASCOT = { japao: 'grou', brasil: 'arara', italia: 'falcao', eua: 'aguia', noruega: 'tubarao', russia: 'coruja' };
 export const POWER_SOUNDS = { ...WEAPONS, ...OTHER };
 for (const b in BIRDS) for (const v of [0, 1]) POWER_SOUNDS[b + v] = () => BIRDS[b](v);
