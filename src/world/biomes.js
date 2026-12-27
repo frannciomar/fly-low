@@ -40,6 +40,18 @@ export const isCity = (id, s) => {
 const mixc = (o, c, t) => { o[0] += (c[0] - o[0]) * t; o[1] += (c[1] - o[1]) * t; o[2] += (c[2] - o[2]) * t; };
 const set = (o, c, k = 1) => { o[0] = c[0] * k; o[1] = c[1] * k; o[2] = c[2] * k; };
 
+// rock layer: its own colour (blended in the shader, not per vertex) and weight
+const rock = (o, c, w) => { o[3] = w; o[5] = c[0]; o[6] = c[1]; o[7] = c[2]; };
+const rockTint = (o, c, t) => { for (let i = 0; i < 3; i++) o[5 + i] += (c[i] - o[5 + i]) * t; };
+const cover = (o, c, t) => { mixc(o, c, t); rockTint(o, c, t); };
+
+// buttresses, gullies and ledges close to the road, where a smooth slope would give the mesh away
+function rockRelief(s, d, side, amp) {
+  const k = smooth(EDGE + 0.4, 6, d) * (1 - smooth(26, 60, d));
+  if (k <= 0) return 0;
+  const but = noise(s / 11 + side * 40, 1.7) - 0.5, bl = noise(s / 4.6, d / 2.3 + side * 7) - 0.5, led = Math.abs(noise(s / 23, d / 3.4 + 5) * 2 - 1);
+  return k * amp * (but * 0.34 + bl * 0.15 - led * 0.13);
+}
 // Mountain road cut in a slope: rock wall on one side, drop on the other.
 function mountain(r, side, d, o) {
   const s = r.s, lx = side * d;
@@ -48,7 +60,9 @@ function mountain(r, side, d, o) {
   // wall
   const cut = o.cut * (0.45 + 0.95 * noise(s / 70 + side * 31, 3));
   let wall = r.ry + cut * smooth(EDGE, 5.5 + 7 * n2, d) * (0.75 + 0.5 * n1) + (d > 8 ? (d - 8) * o.slope * (0.55 + 0.9 * n1) : 0);
-  wall = Math.min(wall, r.ry * 0.3 + o.top * (0.55 + 0.6 * ridged(s / 620 + 4, lx / 620)) + smooth(300, 2600, d) * o.far * ridged(s / 2300 + 9, lx / 2300));
+  if (d < 60) wall += rockRelief(s, d, side, o.cut);
+  const crag = d > 500 ? smooth(500, 1500, d) * o.far * 0.34 * (ridged(s / 540 + 3, lx / 610) - 0.4) : 0;
+  wall = Math.min(wall, r.ry * 0.3 + o.top * (0.55 + 0.6 * ridged(s / 620 + 4, lx / 620)) + smooth(300, 2600, d) * o.far * ridged(s / 2300 + 9, lx / 2300) + crag);
   // drop
   const lip = 1.2 * n2 * smooth(EDGE, 8, d);
   const fall = smooth(4 + 5 * n1, o.reach, d);
@@ -56,7 +70,9 @@ function mountain(r, side, d, o) {
   val += (n1 - 0.45) * 26 * smooth(10, 60, d) * (1 - fall * 0.5);
   const other = smooth(o.reach * 0.95, o.reach * 2.4, d);
   val += other * (o.opp * ridged(s / 760 + 2, lx / 760 + 5)) + smooth(900, 3400, d) * o.far * Math.pow(ridged(s / 2700 + 1, lx / 2500 + 8), 1.3);
-  return lerp(wall, val, v);
+  const y = lerp(wall, val + crag, v);
+  // the distant range ignores which side the valley is on, or it would be cut by a cliff wherever that changes
+  return d > 650 ? lerp(y, r.ry * 0.3 + o.base * 0.25 + o.far * 1.05 * Math.pow(ridged(s / 2500 + 1, lx / 2300 + 8), 1.2) + crag * 1.2, smooth(650, 1500, d)) : y;
 }
 
 function seaside(r, d, opt) {
@@ -84,12 +100,12 @@ export const BIOMES = {
       const n = fbm(r.s / 30, d / 26 + side * 3), wet = noise(r.s / 11, d / 9);
       set(o, C1.jungle); mixc(o, C1.jungleDark, n); mixc(o, C1.moss, wet * 0.5);
       const cut = smooth(0.80, 0.52, ny) * (1 - smooth(24, 70, d) * 0.8);
-      mixc(o, C1.basalt, cut * 0.9); o[3] = cut * (0.72 + 0.4 * wet);
+      rock(o, C1.basalt, cut * (0.72 + 0.4 * wet)); rockTint(o, C1.moss, 0.35 * smooth(0.45, 0.7, n));
       if (d < 5) mixc(o, C1.grass, 0.6 * (1 - cut));
       o[4] = 0;
     },
     scatter: [
-      ['jungle', 48, 7, 48, 1.3, [0.8, 1.35], { tint: '#c6d8a8', slope: 0.42 }], ['araucaria', 5, 9, 90, 1.2, [0.85, 1.3], { tint: '#b9cfa2', slope: 0.5 }], ['tree', 39, 6, 70, 1.4, [0.7, 1.25], { tint: '#c3d79c', slope: 0.42 }],
+      ['creeper', 26, 3.4, 11, 1.1, [0.7, 1.5], { tint: '#d6dfb8', steep: 0.72 }], ['jungle', 48, 7, 48, 1.3, [0.8, 1.35], { tint: '#c6d8a8', slope: 0.42 }], ['araucaria', 5, 9, 90, 1.2, [0.85, 1.3], { tint: '#b9cfa2', slope: 0.5 }], ['tree', 39, 6, 70, 1.4, [0.7, 1.25], { tint: '#c3d79c', slope: 0.42 }],
       ['jungle', 208, 60, 640, 1.2, [0.9, 1.9], { tint: '#aec796', slope: 0.4 }], ['bush', 135, 3.2, 26, 1.6, [0.6, 1.5], { tint: '#bcd38f' }], ['fern', 153, 2.7, 14, 1.4, [0.6, 1.3], { tint: '#c8dd9a' }],
       ['grass', 693, 2.45, 9, 2, [0.5, 1.15], { tint: '#b7cc7d' }], ['flower', 33, 2.6, 7, 1.2, [0.6, 1], { tint: '#ffffff' }], ['rock', 12, 3.4, 26, 1.5, [0.4, 1.7], { tint: '#6f6a60' }], ['palm', 4, 8, 60, 1.2, [0.7, 1.1], { tint: '#bcd39a', slope: 0.5 }],
     ],
@@ -108,21 +124,20 @@ export const BIOMES = {
       }
       const morro = smooth(120, 330, d) * 190 * Math.pow(ridged(s / 820 + 1, d / 640), 1.15) + smooth(700, 2600, d) * 430 * ridged(s / 2300, d / 1900 + 2);
       const flat = c > 0 ? cityFlat(r, d) + morro : 0;
-      const n = noise(s / 38, 2), wall = c < 1 ? r.ry + smooth(EDGE, 7 + 9 * n, d) * (7 + 20 * n) * (0.7 + 0.6 * fbm(s / 17, d / 9)) + 9 * (noise(s / 13, d / 11) - 0.5) * smooth(6, 20, d) + smooth(8, 150, d) * (70 + 60 * fbm(s / 120, d / 90)) + morro * 0.8 : 0;
+      const n = noise(s / 38, 2), wall = c < 1 ? r.ry + smooth(EDGE, 7 + 9 * n, d) * (7 + 20 * n) * (0.7 + 0.6 * fbm(s / 17, d / 9)) + rockRelief(s, d, 3, 15) + 9 * (noise(s / 13, d / 11) - 0.5) * smooth(6, 20, d) + smooth(8, 150, d) * (70 + 60 * fbm(s / 120, d / 90)) + morro * 0.8 : 0;
       return lerp(wall, flat, c);
     },
     color(r, side, d, y, ny, o) {
-      const n = fbm(r.s / 26, d / 22), c = r.z.city; o[3] = 0; o[4] = 0;
+      const n = fbm(r.s / 26, d / 22), c = r.z.city; rock(o, C1.granite, 0); o[4] = 0;
       if (side > 0 && c > 0.5) { if (d < 9) { set(o, C1.paving); o[4] = d > 2.8 && d < 8.8 ? 2 : 1; } else { set(o, C1.sand); mixc(o, C1.sand2, n * 0.7); } return; }
       if (side < 0 && c > 0.5 && d < 110) { set(o, C1.paving, 0.8); o[4] = 1; return; }
       set(o, C1.jungle); mixc(o, C1.grass, n * 0.6);
       const rk = Math.max(smooth(0.74, 0.5, ny), side > 0 ? smooth(4, 7, d) : 0);
-      mixc(o, C1.granite, rk); o[3] = rk * 0.9;
-      if (side > 0 && y < r.wy + 1.5) mixc(o, C1.granite, 0.8);
+      o[3] = Math.max(rk * 0.95, side > 0 && y < r.wy + 1.5 ? 0.8 : 0); rockTint(o, C1.basalt, 0.5 * smooth(0.45, 0.7, n));
     },
     scatter: [
       ['palm', 9, 5.4, 7.6, 1, [0.85, 1.2], { side: 1, city: 1, tint: '#d2e0a0' }], ['palm', 10, 14, 34, 1, [0.7, 1.1], { side: 1, city: 1, tint: '#d2e0a0' }], ['parasol', 26, 22, 58, 1, [0.9, 1.15], { side: 1, city: 1 }],
-      ['jungle', 54, 5, 60, 1.3, [0.6, 1.2], { side: -1, city: -1, tint: '#c4dca0', slope: 0.45 }], ['bush', 105, 3, 24, 1.5, [0.6, 1.5], { city: -1, tint: '#c4dc98' }], ['grass', 483, 2.45, 8, 2, [0.5, 1], { city: -1, tint: '#c0d488' }],
+      ['creeper', 22, 3.6, 16, 1.1, [0.7, 1.6], { side: -1, city: -1, tint: '#d6dfb8', steep: 0.72 }], ['jungle', 54, 5, 60, 1.3, [0.6, 1.2], { side: -1, city: -1, tint: '#c4dca0', slope: 0.45 }], ['bush', 105, 3, 24, 1.5, [0.6, 1.5], { city: -1, tint: '#c4dc98' }], ['grass', 483, 2.45, 8, 2, [0.5, 1], { city: -1, tint: '#c0d488' }],
       ['rock', 34, 4, 34, 1.1, [0.8, 3.6], { side: 1, city: -1, tint: '#8c8279' }], ['jungle', 128, 170, 680, 1, [1, 1.8], { side: -1, tint: '#b2cb95', slope: 0.5 }], ['fern', 68, 2.7, 12, 1.4, [0.6, 1.2], { side: -1, city: -1, tint: '#c8dd9a' }],
     ],
     build: { style: 2, side: -1, rows: [[5.5, 26, 34, 14, 24], [34, 24, 48, 14, 22], [66, 22, 40, 14, 20]], pal: ['#e9e4da', '#dccfb8', '#cfd8dc', '#f1ece2', '#c9b8a2'] },
@@ -136,7 +151,7 @@ export const BIOMES = {
       const s = r.s, lx = side * d, n = fbm(s / 90, lx / 70);
       let y = lerp(r.ry, r.ry * 0.35 - 7, smooth(6, 170, d)) + smooth(EDGE, 40, d) * (n - 0.45) * 8;
       // carved canyon walls close to the road
-      if (r.z.cut > 0) y += r.z.cut * smooth(EDGE + 1, 9 + 12 * noise(s / 40, side), d) * (9 + 26 * noise(s / 85, side * 3)) * (0.8 + 0.4 * n);
+      if (r.z.cut > 0) y += r.z.cut * smooth(EDGE + 1, 9 + 12 * noise(s / 40, side), d) * (9 + 26 * noise(s / 85, side * 3)) * (0.8 + 0.4 * n) + r.z.cut * rockRelief(s, d, side, 17);
       const mesa = ridged(s / 700 + side, lx / 600 + 3);
       y += smooth(90, 420, d) * 105 * smooth(0.42, 0.66, mesa) * (0.7 + 0.5 * n);
       return y + smooth(900, 4200, d) * 760 * Math.pow(ridged(s / 3000 + 5, lx / 2600), 1.25);
@@ -144,12 +159,12 @@ export const BIOMES = {
     color(r, side, d, y, ny, o) {
       const n = fbm(r.s / 120, d / 90 + side), b = 0.5 + 0.5 * Math.sin(y * 0.42 + n * 5);
       set(o, C1.atac); mixc(o, C1.atac2, n); const rk = smooth(0.93, 0.70, ny);
-      mixc(o, b > 0.5 ? C1.atacRed : C1.atacPale, rk * 0.75); mixc(o, C1.salt, smooth(0.62, 0.72, noise(r.s / 210 + side * 7, d / 120)) * (1 - rk) * 0.7);
-      if (y > 420) mixc(o, C1.snow, smooth(430, 620, y + n * 120)); o[3] = rk; o[4] = 0;
+      rock(o, C1.atacPale, rk); rockTint(o, C1.atacRed, smooth(0.35, 0.7, b)); rockTint(o, C1.atac, 0.35); mixc(o, C1.salt, smooth(0.62, 0.72, noise(r.s / 210 + side * 7, d / 120)) * (1 - rk) * 0.7);
+      if (y > 420) cover(o, C1.snow, smooth(430, 620, y + n * 120)); o[4] = 0;
     },
     scatter: [
-      ['rock', 70, 2.8, 60, 1.6, [0.15, 1.3], { tint: '#a8764c' }], ['boulder', 10, 14, 260, 1.3, [0.8, 3.4], { tint: '#9d6a44' }], ['cactus', 9, 5, 90, 1.3, [0.7, 1.4], { tint: '#ffffff' }],
-      ['dry', 285, 2.45, 18, 2, [0.35, 0.8], { tint: '#e2c48c' }], ['bush', 24, 4, 60, 1.3, [0.3, 0.7], { tint: '#c9a86c' }],
+      ['rock', 60, 2.8, 60, 1.6, [0.15, 1.3], { tint: '#a8764c' }], ['rock2', 46, 2.9, 80, 1.5, [0.12, 1.1], { tint: '#8f5f3f' }], ['boulder', 10, 14, 260, 1.3, [0.8, 3.4], { tint: '#9d6a44' }], ['cactus', 9, 5, 90, 1.3, [0.7, 1.4], { tint: '#ffffff' }],
+      ['dry', 285, 2.45, 18, 2, [0.35, 0.8], { tint: '#d8cfbc' }], ['bush', 24, 4, 60, 1.3, [0.3, 0.7], { tint: '#cfc6ab' }],
     ],
     rail: () => false, poles: 1, post: 48,
   },
@@ -169,13 +184,13 @@ export const BIOMES = {
     },
     color(r, side, d, y, ny, o) {
       const n = fbm(r.s / 46, d / 40 + side); set(o, C1.gold); mixc(o, C1.gold2, n); mixc(o, C1.sage, smooth(0.5, 0.75, fbm(r.s / 90 + 5, d / 60)));
-      const rk = Math.max(smooth(0.80, 0.56, ny), side > 0 && y < r.wy + 2 ? 0.7 : 0); mixc(o, C1.cliff, rk); if (side > 0 && y < r.wy + 2.4 && ny > 0.8) mixc(o, C1.sand2, 0.7);
-      o[3] = rk; o[4] = 0;
+      const rk = Math.max(smooth(0.80, 0.56, ny), side > 0 && y < r.wy + 2 ? 0.7 : 0); rock(o, C1.cliff, rk); rockTint(o, C1.gold2, 0.4 * n); if (side > 0 && y < r.wy + 2.4 && ny > 0.8) mixc(o, C1.sand2, 0.7);
+      o[4] = 0;
     },
     scatter: [
-      ['dry', 627, 2.45, 13, 2, [0.5, 1.1], { tint: '#f0d494', br: -1 }], ['grass', 147, 2.45, 9, 2, [0.4, 0.8], { tint: '#cfd094', br: -1 }], ['bush', 90, 3, 60, 1.5, [0.5, 1.3], { tint: '#a9b98a', br: -1 }], ['flower', 51, 2.6, 8, 1.2, [0.5, 0.9], { tint: '#ffe2a0', br: -1 }],
+      ['dry', 627, 2.45, 13, 2, [0.5, 1.1], { tint: '#e6dcc2', br: -1 }], ['grass', 147, 2.45, 9, 2, [0.4, 0.8], { tint: '#cfd094', br: -1 }], ['bush', 90, 3, 60, 1.5, [0.5, 1.3], { tint: '#a9b98a', br: -1 }], ['flower', 51, 2.6, 8, 1.2, [0.5, 0.9], { tint: '#ffe2a0', br: -1 }],
       ['cypress', 9, 8, 80, 1.2, [0.8, 1.3], { side: -1, tint: '#a9c08e', br: -1 }], ['cypress', 3, 4.5, 12, 1, [0.6, 1], { side: 1, tint: '#a9c08e', br: -1 }], ['cypress', 52, 90, 640, 1, [0.9, 1.7], { side: -1, tint: '#a2b988', br: -1 }],
-      ['rock', 34, 4, 60, 1.1, [0.6, 3.2], { side: 1, tint: '#7d6a55', br: -1 }], ['fence', 0], ['palm', 2, 5, 14, 1, [0.9, 1.4], { side: -1, tint: '#cfdca0', br: -1 }],
+      ['rock', 20, 4, 60, 1.1, [0.6, 3.2], { side: 1, tint: '#7d6a55', br: -1 }], ['rock2', 24, 4, 60, 1.1, [0.6, 3.6], { side: 1, tint: '#6f5f4d', br: -1 }], ['fence', 0], ['palm', 2, 5, 14, 1, [0.9, 1.4], { side: -1, tint: '#cfdca0', br: -1 }],
     ],
     rail: (r, v, side) => side > 0 && r.z.br < 0.5, fence: -1, poles: -1, post: 32,
   },
@@ -190,7 +205,7 @@ export const BIOMES = {
       const river = smooth(start, start + 1.5, d) * (1 - smooth(330, 336, d));
       return lerp(y, lerp(y, r.wy - 5, river), w);
     },
-    color(r, side, d, y, ny, o) { set(o, C1.concrete, 0.8 + 0.3 * noise(r.s / 40, d / 30)); o[3] = 0; o[4] = 1; if (d > 900) mixc(o, C1.asph, 0.6); },
+    color(r, side, d, y, ny, o) { set(o, C1.concrete, 0.8 + 0.3 * noise(r.s / 40, d / 30)); rock(o, C1.slate, 0); o[4] = 1; if (d > 900) mixc(o, C1.asph, 0.6); },
     scatter: [['tree', 8, 4.4, 5.4, 1, [0.5, 0.72], { tint: '#cfd99a', riv: 0 }], ['hydrant', 3, 3.2, 3.6, 1, [1, 1], {}]],
     build: { style: 0, side: 0, rows: [[6.5, 24, 74, 16, 30], [44, 50, 150, 20, 34], [92, 60, 210, 24, 40], [150, 80, 290, 28, 46]], sky: [[345, 90, 360], [430, 80, 300]], pal: ['#7d4434', '#8b6a52', '#a08f7a', '#5d5a58', '#6f3d30', '#b2a48f', '#3f5563', '#54616a'], glass: 0.38 },
     rail: (r, v, side) => side > 0 && r.z.riv > 0.5 && r.z.br < 0.5, lamps: 2, post: 0,
@@ -205,16 +220,17 @@ export const BIOMES = {
       let sea = lerp(r.ry - 0.05, r.wy - 1.5, Math.pow(smooth(3 + 12 * noise(s / 44, 8), 34, d), 0.7)) + (n2 - 0.4) * 3 * smooth(EDGE + 1, 9, d) - smooth(34, 120, d) * 26;
       sea += smooth(760, 1500, d) * (430 + 720 * ridged(s / 1500 + 6, lx / 1300));
       let y = lerp(wall, sea, v);
+      if (d > 700) y = lerp(y, 60 + 900 * ridged(s / 1500 + 6, lx / 1300) + 260 * (ridged(s / 520, lx / 560) - 0.4), smooth(700, 1500, d));
       if (r.z.tun) y = Math.max(y, r.ry + 13 * smooth(EDGE, EDGE + 0.4, d) * (1 - smooth(16, 46, d)) + 4 * n2 * smooth(4, 8, d));
       return y;
     },
     color(r, side, d, y, ny, o) {
       const n = fbm(r.s / 34, d / 30 + side); set(o, C1.nordic); mixc(o, C1.nordic2, n); const rk = smooth(0.84, 0.60, ny + n * 0.12);
-      mixc(o, C1.slate, rk); mixc(o, C1.snow, smooth(330, 520, y + n * 160) * smooth(0.45, 0.75, ny)); o[3] = rk; o[4] = 0; if (y < r.wy + 2) { mixc(o, C1.slate, 0.7); o[3] = Math.max(o[3], 0.6); }
+      rock(o, C1.slate, rk); rockTint(o, C1.nordic2, 0.3 * n); cover(o, C1.snow, smooth(330, 520, y + n * 160) * smooth(0.45, 0.75, ny)); o[4] = 0; if (y < r.wy + 2) o[3] = Math.max(o[3], 0.8);
     },
     scatter: [
       ['grass', 567, 2.45, 10, 2, [0.45, 1], { tint: '#a9b983' }], ['bush', 51, 3, 30, 1.4, [0.4, 1], { tint: '#a3b482' }], ['conifer', 42, 6, 60, 1.2, [0.6, 1.2], { tint: '#c0cdb4', slope: 0.5, tun: 0 }], ['conifer', 228, 50, 560, 1, [0.8, 1.5], { tint: '#aebfa6', slope: 0.52 }],
-      ['rock', 52, 3, 40, 1.4, [0.3, 2.4], { tint: '#6d7173', tun: 0 }], ['cabin', 1.6, 12, 46, 1, [0.9, 1.2], { slope: 0.8, tun: 0 }], ['birch', 20, 5, 40, 1.3, [0.6, 1], { tint: '#d5e0a6', slope: 0.5, tun: 0 }],
+      ['rock', 34, 3, 40, 1.4, [0.3, 2.4], { tint: '#6d7173', tun: 0 }], ['rock2', 30, 3, 60, 1.3, [0.3, 2.8], { tint: '#62676a', tun: 0 }], ['cabin', 1.6, 12, 46, 1, [0.9, 1.2], { slope: 0.8, tun: 0 }], ['birch', 20, 5, 40, 1.3, [0.6, 1], { tint: '#d5e0a6', slope: 0.5, tun: 0 }],
     ],
     rail: (r, v) => v > 0.4 && !r.z.tun, post: 24,
   },
@@ -228,11 +244,11 @@ export const BIOMES = {
     },
     color(r, side, d, y, ny, o) {
       const n = fbm(r.s / 40, d / 34 + side); set(o, C1.snow, 0.94 + 0.08 * n); const rk = smooth(0.78, 0.52, ny + (n - 0.5) * 0.35);
-      mixc(o, C1.alpRock, rk); o[3] = rk; o[4] = 0; if (d < 4) mixc(o, C1.slush, 0.4);
+      rock(o, C1.alpRock, rk); rockTint(o, C1.himRock, 0.4 * n); o[4] = 0; if (d < 4) mixc(o, C1.slush, 0.4);
     },
     scatter: [
-      ['snowfir', 67, 5, 60, 1.25, [0.6, 1.35], { slope: 0.5, tint: '#ffffff', gal: 0 }], ['snowfir', 272, 50, 640, 1, [0.8, 1.7], { slope: 0.5, tint: '#ffffff' }], ['snowbank', 34, 2.9, 5, 1, [0.6, 1.4], { gal: 0 }], ['rock', 18, 3.5, 40, 1.3, [0.4, 2.2], { tint: '#8d929b' }],
-      ['chalet', 1.4, 14, 70, 1, [0.9, 1.25], { slope: 0.72, gal: 0 }], ['dry', 114, 2.45, 8, 2, [0.3, 0.6], { tint: '#d8cdb8' }],
+      ['snowfir', 67, 5, 60, 1.25, [0.6, 1.35], { slope: 0.5, tint: '#b4b8bd', gal: 0 }], ['snowfir', 272, 50, 640, 1, [0.8, 1.7], { slope: 0.5, tint: '#b4b8bd' }], ['snowbank', 34, 2.9, 4.6, 1, [0.6, 1.4], { gal: 0, slope: 0.93 }], ['rock', 18, 3.5, 40, 1.3, [0.4, 2.2], { tint: '#8d929b' }],
+      ['chalet', 1.8, 14, 90, 1, [0.9, 1.25], { slope: 0.86, gal: 0 }], ['dry', 114, 2.45, 8, 2, [0.3, 0.6], { tint: '#d8cdb8' }],
     ],
     rail: (r, v) => v > 0.35, post: 16, stakes: 1,
   },
@@ -246,7 +262,7 @@ export const BIOMES = {
       const river = smooth(10.5, 11.2, d) * (1 - smooth(120, 121.5, d));
       return lerp(y, lerp(y, r.wy - 3, river), r.z.seine);
     },
-    color(r, side, d, y, ny, o) { set(o, C1.pavingP, 0.85 + 0.25 * noise(r.s / 30, d / 20)); o[3] = 0; o[4] = 1; if (y < r.ry - 0.6) { mixc(o, C1.limestone, 0.8); o[4] = 0; o[3] = 0.4; } if (side < 0 && r.z.seine > 0.5 && d > 126 && d < 420) { set(o, C1.lawn); o[4] = 0; } if (d > 900) mixc(o, C1.asph, 0.35); },
+    color(r, side, d, y, ny, o) { set(o, C1.pavingP, 0.85 + 0.25 * noise(r.s / 30, d / 20)); rock(o, C1.limestone, 0); o[4] = 1; if (y < r.ry - 0.6) { mixc(o, C1.limestone, 0.8); o[4] = 0; o[3] = 0.4; } if (side < 0 && r.z.seine > 0.5 && d > 126 && d < 420) { set(o, C1.lawn); o[4] = 0; } if (d > 900) mixc(o, C1.asph, 0.35); },
     scatter: [['plane', 9, 4.6, 5.2, 1, [0.72, 0.95], { tint: '#d8d08c', grid: 1 }], ['plane', 16, 124, 160, 1, [0.8, 1.1], { side: -1, tint: '#d2cc88', seine: 1 }], ['bench', 4, 3.4, 3.8, 1, [1, 1], {}]],
     build: { style: 1, side: 0, rows: [[8.5, 19, 24, 16, 26], [36, 19, 25, 18, 28], [72, 19, 25, 18, 28], [112, 19, 26, 20, 30], [170, 20, 30, 24, 34]], pal: ['#d8c9a8', '#cdbd9c', '#e0d4b8', '#c8b795'], mansard: 1, sky: [[440, 19, 26], [490, 22, 32]] },
     rail: () => false, parapet: 1, lamps: 2, post: 0,
@@ -262,9 +278,9 @@ export const BIOMES = {
       y += smooth(24, 240, d) * 24 * du * du + smooth(420, 1500, d) * 46 * Math.pow(1 - Math.abs(noise(s / 620, lx / 520) * 2 - 1), 2);
       return y + smooth(1500, 4200, d) * 130 * ridged(s / 2600, lx / 2200);
     },
-    color(r, side, d, y, ny, o) { const n = fbm(r.s / 70, d / 60 + side); set(o, C1.sahara); mixc(o, C1.sahara2, n * 0.8); mixc(o, C1.saharaDark, smooth(0.96, 0.82, ny) * 0.5); o[3] = smooth(0.78, 0.6, ny) * 0.6; o[4] = 0; },
+    color(r, side, d, y, ny, o) { const n = fbm(r.s / 70, d / 60 + side); set(o, C1.sahara); mixc(o, C1.sahara2, n * 0.8); mixc(o, C1.saharaDark, smooth(0.96, 0.82, ny) * 0.5); rock(o, C1.saharaDark, smooth(0.78, 0.6, ny) * 0.8); o[4] = 0.35; },
     scatter: [
-      ['rock', 39, 2.8, 70, 1.5, [0.12, 0.9], { tint: '#c39a63' }], ['palm', 5, 6, 60, 1.1, [0.7, 1.2], { tint: '#c9cf94', oasis: 1 }], ['dry', 152, 2.45, 14, 2, [0.3, 0.75], { tint: '#ecd39c' }], ['bush', 14, 4, 50, 1.3, [0.3, 0.6], { tint: '#b9b27a' }], ['mudhouse', 3, 14, 90, 1.1, [0.8, 1.4], { oasis: 1 }],
+      ['rock', 34, 2.8, 70, 1.5, [0.12, 0.9], { tint: '#c39a63' }], ['rock2', 26, 2.9, 70, 1.5, [0.1, 0.8], { tint: '#b08753' }], ['palm', 14, 6, 70, 1.2, [0.7, 1.25], { tint: '#c9cf94', oasis: 1 }], ['dry', 200, 2.45, 14, 2, [0.3, 0.75], { tint: '#e0d6be' }], ['bush', 14, 4, 50, 1.3, [0.3, 0.6], { tint: '#c9c4a4' }], ['mudhouse', 5, 15, 80, 1.1, [0.8, 1.3], { oasis: 1, slope: 0.8 }],
     ],
     rail: () => false, poles: 1, post: 48,
   },
@@ -275,10 +291,10 @@ export const BIOMES = {
     h: (r, side, d) => mountain(r, side, d, { cut: 16, slope: 0.72, top: 330, far: 1750, base: -290, reach: 300, opp: 420 }),
     color(r, side, d, y, ny, o) {
       const n = fbm(r.s / 50, d / 44 + side); set(o, C1.himal); mixc(o, C1.himal2, n); mixc(o, C1.alpine, smooth(0.5, 0.75, noise(r.s / 60, d / 50 + 8)) * 0.55); const rk = smooth(0.86, 0.60, ny);
-      mixc(o, C1.himRock, rk); mixc(o, C1.snow, smooth(210, 420, y + (n - 0.5) * 220) * smooth(0.42, 0.68, ny)); mixc(o, C1.snow, smooth(0.62, 0.7, n) * 0.6 * smooth(0.85, 0.95, ny)); o[3] = rk; o[4] = 0;
+      rock(o, C1.himRock, rk); rockTint(o, C1.himal2, 0.5 * smooth(0.4, 0.65, noise(r.s / 90, d / 30))); cover(o, C1.snow, smooth(210, 420, y + (n - 0.5) * 220) * smooth(0.42, 0.68, ny)); cover(o, C1.snow, smooth(0.52, 0.62, n) * smooth(-10, 60, y) * smooth(0.72, 0.9, ny)); o[4] = 0;
     },
     scatter: [
-      ['rock', 104, 2.8, 60, 1.6, [0.2, 2], { tint: '#81766a' }], ['boulder', 12, 8, 200, 1.3, [0.8, 3], { tint: '#776c61' }], ['dry', 323, 2.45, 12, 2, [0.35, 0.8], { tint: '#d9c79a' }], ['bush', 51, 3, 40, 1.4, [0.35, 0.9], { tint: '#9aa577' }], ['conifer', 76, 30, 420, 1, [0.7, 1.3], { tint: '#b1bfa6', slope: 0.62 }],
+      ['rock', 90, 2.8, 60, 1.6, [0.2, 2], { tint: '#81766a' }], ['rock2', 90, 2.9, 110, 1.4, [0.25, 2.6], { tint: '#8b8176' }], ['boulder', 26, 7, 300, 1.2, [0.7, 3.2], { tint: '#776c61' }], ['dry', 323, 2.45, 12, 2, [0.35, 0.8], { tint: '#d6cdb8' }], ['bush', 51, 3, 40, 1.4, [0.35, 0.9], { tint: '#b9bda4' }], ['conifer', 76, 30, 420, 1, [0.7, 1.3], { tint: '#b1bfa6', slope: 0.62 }],
       ['stupa', 0.7, 6, 14, 1, [0.8, 1.1], { slope: 0.7 }], ['flags', 0.8, 0, 0, 1, [1, 1], { over: 1 }],
     ],
     rail: () => false, stones: 1, post: 0,
@@ -294,14 +310,14 @@ export const BIOMES = {
       return c > 0 ? lerp(y, cityFlat(r, d), c) : y;
     },
     color(r, side, d, y, ny, o) {
-      const n = fbm(r.s / 40, d / 34 + side); o[3] = 0; o[4] = 0;
+      const n = fbm(r.s / 40, d / 34 + side); rock(o, C1.slate, 0); o[4] = 0;
       if (r.z.city > 0.5) { set(o, C1.concrete, 0.7 + 0.25 * n); o[4] = 1; return; }
       set(o, C1.teaGreen); mixc(o, C1.grass, n); const row = Math.sin(d * 1.9 + n * 3); if (d > 12 && d < 90 && side < 0) mixc(o, C1.jungleDark, smooth(0.1, 0.5, row) * 0.7);
-      const rk = smooth(0.74, 0.5, ny); mixc(o, C1.slate, rk); o[3] = rk; if (y < r.wy + 1.6) mixc(o, C1.sand2, 0.5);
+      const rk = smooth(0.74, 0.5, ny); o[3] = rk; if (y < r.wy + 1.6) mixc(o, C1.sand2, 0.5);
     },
     scatter: [
-      ['cherry', 15, 4.6, 9, 1, [0.75, 1.15], { city: -1 }], ['cherry', 24, 12, 90, 1.3, [0.7, 1.2], { city: -1 }], ['grass', 546, 2.45, 9, 2, [0.45, 1], { city: -1, tint: '#bccf86' }], ['flower', 60, 2.6, 8, 1.2, [0.5, 1], { city: -1, tint: '#ffd9ea' }], ['bush', 75, 3, 40, 1.4, [0.5, 1.1], { city: -1, tint: '#b2c98c' }],
-      ['conifer', 171, 70, 620, 1, [0.8, 1.5], { city: -1, tint: '#a9bfa0' }], ['petals', 60, 2.5, 7, 1, [0.6, 1.2], { city: -1, tint: '#ffd3e2' }], ['minka', 1.6, 14, 60, 1, [0.9, 1.2], { city: -1, slope: 0.86 }], ['cherry', 3, 4.4, 5, 1, [0.5, 0.7], { city: 1 }],
+      ['cherry', 15, 4.6, 9, 1, [0.75, 1.15], { city: -1 }], ['cherry', 24, 12, 90, 1.3, [0.7, 1.2], { city: -1 }], ['grass', 546, 2.45, 9, 2, [0.45, 1], { city: -1, tint: '#bccf86' }], ['reed', 44, 3.2, 10, 1.4, [0.5, 1], { side: 1, city: -1, tint: '#cfcf9c', low: 5 }], ['flower', 60, 2.6, 8, 1.2, [0.5, 1], { city: -1, tint: '#ffd9ea' }], ['bush', 75, 3, 40, 1.4, [0.5, 1.1], { city: -1, tint: '#b2c98c' }],
+      ['conifer', 171, 70, 620, 1, [0.8, 1.5], { city: -1, tint: '#a9bfa0' }], ['petals', 60, 2.5, 7, 1, [0.6, 1.2], { city: -1, tint: '#ffe9ef' }], ['minka', 1.6, 14, 60, 1, [0.9, 1.2], { city: -1, slope: 0.86 }], ['cherry', 3, 4.4, 5, 1, [0.5, 0.7], { city: 1 }],
       ['neon', 34, 5.2, 5.5, 1, [0.9, 1.5], { city: 1 }],
     ],
     build: { style: 4, side: 0, rows: [[6, 16, 44, 9, 17], [28, 24, 70, 12, 22], [58, 30, 110, 16, 28], [100, 40, 170, 22, 36], [160, 50, 220, 26, 40]], pal: ['#b9b4ab', '#8f8c88', '#cfcac0', '#6e7276', '#a58f7c', '#5c6770'], glass: 0.3 },
@@ -318,9 +334,9 @@ export const BIOMES = {
       if (w > 0) { const st = r.z.br > 0.5 ? EDGE + 0.4 : 9; const river = smooth(st, st + 30, d) * (1 - smooth(560, 640, d)); y = lerp(y, lerp(y, r.wy - 7, river), w); }
       return y;
     },
-    color(r, side, d, y, ny, o) { const n = fbm(r.s / 30, d / 26 + side); set(o, C1.jungle); mixc(o, C1.jungleDark, n); const e = smooth(0.86, 0.66, ny) * (1 - smooth(20, 70, d)); mixc(o, C1.redEarth, Math.max(e, d < 4.5 ? 0.55 : 0)); if (y < r.wy + 2.2) mixc(o, C1.redEarth, 0.5); o[3] = e * 0.5; o[4] = 0; },
+    color(r, side, d, y, ny, o) { const n = fbm(r.s / 30, d / 26 + side); set(o, C1.jungle); mixc(o, C1.jungleDark, n); const e = smooth(0.86, 0.66, ny) * (1 - smooth(20, 70, d)); mixc(o, C1.redEarth, Math.max(e, d < 4.5 ? 0.55 : 0)); if (y < r.wy + 2.2) mixc(o, C1.redEarth, 0.5); rock(o, C1.redEarth, e * 0.8); o[4] = 0; },
     scatter: [
-      ['jungle', 74, 5.5, 44, 1.35, [0.9, 1.5], { tint: '#bfd69a', br: -1, dry: 1 }], ['jungle', 240, 40, 620, 1.1, [1, 2], { tint: '#a8c28c', br: -1, dry: 1 }], ['palm', 12, 5, 60, 1.3, [0.8, 1.35], { tint: '#c9dc9c', br: -1, dry: 1 }], ['fern', 204, 2.7, 13, 1.4, [0.8, 1.7], { tint: '#c4da92', br: -1, dry: 1 }],
+      ['jungle', 74, 5.5, 44, 1.35, [0.9, 1.5], { tint: '#bfd69a', br: -1, dry: 1 }], ['jungle', 240, 40, 620, 1.1, [1, 2], { tint: '#a8c28c', br: -1, dry: 1 }], ['palm', 12, 5, 60, 1.3, [0.8, 1.35], { tint: '#c9dc9c', br: -1, dry: 1 }], ['fern', 204, 2.7, 13, 1.4, [0.8, 1.7], { tint: '#c4da92', br: -1, dry: 1 }], ['reed', 60, 4, 16, 1.4, [0.7, 1.2], { side: 1, tint: '#cfcf9c', br: -1, low: 5 }],
       ['bush', 165, 3, 22, 1.5, [0.7, 1.7], { tint: '#b7cf8a', br: -1, dry: 1 }], ['grass', 567, 2.45, 9, 2, [0.6, 1.3], { tint: '#b4c878', br: -1 }], ['flower', 24, 2.6, 7, 1.2, [0.6, 1], { tint: '#ffb0a0', br: -1 }],
     ],
     rail: (r, v, side) => side > 0 && r.z.riv > 0.5 && r.z.br < 0.5, poles: -1, post: 24,
@@ -329,10 +345,10 @@ export const BIOMES = {
 
 // linear ground palette
 const C1 = {
-  jungle: C('#35491f'), jungleDark: C('#223417'), moss: C('#4c5a24'), basalt: C('#5b554d'), grass: C('#5b6b2c'), paving: C('#a39a8c'), pavingP: C('#aea594'), sand: C('#e2cfa6'), sand2: C('#c9ae7f'), granite: C('#7d746b'),
-  atac: C('#b57d50'), atac2: C('#94613d'), atacRed: C('#8d4c30'), atacPale: C('#cfa77c'), salt: C('#e4ddd2'), snow: C('#eef3fb'), gold: C('#b08f4c'), gold2: C('#8b7239'), sage: C('#5f6a3e'), cliff: C('#7d6447'), concrete: C('#7f7d79'), asph: C('#3d3e41'),
-  nordic: C('#4d5a30'), nordic2: C('#38452a'), slate: C('#575b5e'), alpRock: C('#565a63'), slush: C('#a9b2be'), limestone: C('#b8aa8c'), lawn: C('#54702f'), sahara: C('#dcb170'), sahara2: C('#c4935a'), saharaDark: C('#a87545'),
-  himal: C('#7b6a4e'), himal2: C('#5f5240'), himRock: C('#675c52'), alpine: C('#6a6a3c'), teaGreen: C('#486428'), redEarth: C('#7c3a1d'),
+  jungle: C('#39451f'), jungleDark: C('#263217'), moss: C('#4b5228'), basalt: C('#5b554d'), grass: C('#5a6130'), paving: C('#a39a8c'), pavingP: C('#aea594'), sand: C('#e2cfa6'), sand2: C('#c9ae7f'), granite: C('#7d746b'),
+  atac: C('#ab7a52'), atac2: C('#94613d'), atacRed: C('#844a32'), atacPale: C('#cfa77c'), salt: C('#e4ddd2'), snow: C('#eef3fb'), gold: C('#a78c55'), gold2: C('#8b7239'), sage: C('#5f6a3e'), cliff: C('#7d6447'), concrete: C('#7f7d79'), asph: C('#3d3e41'),
+  nordic: C('#4f5532'), nordic2: C('#38452a'), slate: C('#575b5e'), alpRock: C('#565a63'), slush: C('#a9b2be'), limestone: C('#b8aa8c'), lawn: C('#55652f'), sahara: C('#d3b382'), sahara2: C('#b9946a'), saharaDark: C('#9b7550'),
+  himal: C('#7b6a4e'), himal2: C('#5f5240'), himRock: C('#675c52'), alpine: C('#6a6a3c'), teaGreen: C('#4b5a2c'), redEarth: C('#74412a'),
 };
 
 const BY_ID = {}; STAGES.forEach((s) => { BY_ID[s.biome] = BIOMES[s.biome]; BIOMES[s.biome].id = s.biome; });
@@ -359,12 +375,12 @@ export function height(r, side, d) {
   if (r.t > 0) { r.z = r.zb; y = lerp(y, r.b.h(r, side, d), r.t); }
   return y;
 }
-const _o = [0, 0, 0, 0, 0];
+const _o = [0, 0, 0, 0, 0, 0, 0, 0];
 export function colour(r, side, d, y, ny, o) {
   r.z = r.za; r.a.color(r, side, d, y, ny, o);
   if (r.t > 0) {
     r.z = r.zb; r.b.color(r, side, d, y, ny, _o);
-    const k = r.t; for (let i = 0; i < 4; i++) o[i] += (_o[i] - o[i]) * k; if (k > 0.5) o[4] = _o[4];
+    const k = r.t; for (let i = 0; i < 4; i++) o[i] += (_o[i] - o[i]) * k; for (let i = 5; i < 8; i++) o[i] += (_o[i] - o[i]) * k; if (k > 0.5) o[4] = _o[4];
   }
 }
 export { clamp };

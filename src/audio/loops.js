@@ -56,6 +56,13 @@ function echo(ch, rate, seconds, gain) { // circular, stays seamless
   }
 }
 const stereo = (rate, sec) => [new Float32Array(Math.floor(rate * sec)), new Float32Array(Math.floor(rate * sec))];
+const clamp1 = (v) => Math.max(-1, Math.min(1, v));
+function tail(d, rate) { // short dark space for one-shots, no wrap-around
+  for (const [sec, g] of [[0.113, 0.3], [0.179, 0.26], [0.251, 0.22]]) {
+    const k = Math.floor(sec * rate);
+    for (let i = k; i < d.length; i++) d[i] += d[i - k] * g;
+  }
+}
 const hann = (u) => Math.sin(Math.PI * u) ** 2;
 
 // Siren loop from a pitch curve; pitch is nudged so that the loop closes on a whole cycle.
@@ -71,6 +78,48 @@ function siren(sec, pitch, amp = () => 1) {
     d[i] = Math.tanh(2.2 * Math.sin(a) + 0.5 * Math.sin(2 * a)) * amp(i / rate) + 0.18 * Math.sin(3 * a);
   }
   return { rate, ch: normalise([d], 0.3) };
+}
+
+// Single drops on the helmet shell (hollow knock) and on the windscreen (sharp tick).
+function drops(sec, perSecond) {
+  const rate = 32000, ch = stereo(rate, sec);
+  for (let k = 0; k < sec * perSecond; k++) {
+    const shell = rnd() < 0.62, big = Math.pow(rnd(), 2.4), a = 0.1 + 0.9 * big;
+    const f = shell ? range(270, 520) - 90 * big : range(1300, 3300), q = shell ? range(95, 170) : range(260, 480);
+    stamp(ch, rate, rnd() * sec, shell ? 0.045 : 0.018, shell ? range(-1, 1) : range(-0.45, 0.45), (x) => {
+      const hit = Math.exp(-x * 900) * wn() * 0.8, splat = Math.exp(-x * 210) * wn() * 0.22 * big;
+      return a * (Math.exp(-x * q) * (Math.sin(TAU * f * x) + 0.45 * Math.sin(TAU * f * 2.63 * x)) * (shell ? 1 : 0.5) + hit + splat);
+    });
+  }
+  return { rate, ch: normalise(ch, 0.11) };
+}
+
+// Thunder: a lightning channel is kilometres long and crooked, so its shock waves arrive spread over
+// seconds. Many short N-waves, clustered into claps, over a rolling brown-noise bed.
+function thunder(sec, claps, spread) {
+  const rate = 16000, n = rate * sec, ch = stereo(rate, sec);
+  const env = new Float32Array(n);
+  for (const [t0, amp, len] of claps) {
+    for (let k = 0; k < 46; k++) {
+      const t = t0 + len * Math.pow(rnd(), 1.7), w = range(0.004, 0.02) * spread, a = amp * range(0.15, 1) * Math.exp(-2.2 * (t - t0) / len);
+      if (t + w * 3 < sec) stamp(ch, rate, t, w * 3, range(-0.8, 0.8), (x, u) => a * (1 - 2 * Math.min(1, x / w)) * (u < 0.34 ? 1 : Math.exp(-(x - w) / (w * 0.6))));
+    }
+    for (let i = Math.floor(t0 * rate); i < n; i++) {
+      const x = i / rate - t0;
+      env[i] += amp * Math.min(1, x * 9) * Math.exp(-x / (len * 0.75));
+    }
+  }
+  for (const d of ch) {
+    const deep = bandFn(rate, 22, 75), body = bandFn(rate, 70, 260);
+    let wob = 1, to = 1;
+    for (let i = 0; i < n; i++) {
+      if (i % 2400 === 0) to = range(0.35, 1.5);
+      wob += (to - wob) * 0.0006;
+      const x = d[i] * 0.5 + (deep() * 9 + body() * 3.2) * env[i] * wob;
+      d[i] = Math.tanh(x * 0.8) * Math.min(1, (n - i) / (rate * 1.6));
+    }
+  }
+  return { rate, ch: normalise(ch, 0.22) };
 }
 
 // A vehicle passing the rider: propagation delay gives the true Doppler curve.
@@ -185,15 +234,46 @@ export const LOOPS = {
     }
     return { rate, ch: normalise(ch, 0.06, 0.6) };
   },
-  rain() { // drops on helmet, screen and tank over a soft wash
-    const rate = 32000, sec = 3, n = rate * sec;
-    const ch = [noiseLoop(n, bandFn(rate, 900, 6500)), noiseLoop(n, bandFn(rate, 900, 6500))];
-    normalise(ch, 0.05);
-    for (let k = 0; k < 540; k++) {
-      const f = range(500, 2600), amp = Math.pow(rnd(), 3) * 0.5 + 0.03, q = range(180, 520);
-      stamp(ch, rate, rnd() * sec, 0.018, range(-1, 1), (x) => amp * Math.exp(-x * q) * (Math.sin(TAU * f * x) + 0.5 * wn()));
+  // Heavy rain in layers: the air around, the splashes on the road, the drops on the rider.
+  rainAir() {
+    const rate = 32000, sec = 6, n = rate * sec, ch = [];
+    for (let c = 0; c < 2; c++) {
+      const body = noiseLoop(n, bandFn(rate, 260, 1500)), fine = noiseLoop(n, bandFn(rate, 1800, 7500));
+      for (let i = 0; i < n; i++) { // uneven sheets of water, whole periods so that the loop closes
+        const u = (i / n) * TAU, sheet = 1 + 0.16 * Math.sin(2 * u + c * 1.9) + 0.1 * Math.sin(5 * u + c * 4) + 0.06 * Math.sin(13 * u + c);
+        body[i] = body[i] * sheet * 1.2 + fine[i] * sheet * sheet * 0.55;
+      }
+      ch.push(body);
     }
-    return { rate, ch: normalise(ch, 0.12) };
+    return { rate, ch: normalise(ch, 0.16) };
+  },
+  rainRoad() { // thousands of tiny splashes: noise gated by random impacts
+    const rate = 32000, sec = 4, ch = [];
+    for (let c = 0; c < 2; c++) {
+      const crisp = bandFn(rate, 1300, 9000);
+      let env = 0, slow = 0;
+      ch.push(noiseLoop(rate * sec, () => {
+        if (rnd() < 0.035) env += Math.pow(rnd(), 4) * 1.6;
+        env *= 0.988; slow += (env - slow) * 0.12;
+        return crisp() * (0.12 + slow);
+      }));
+    }
+    return { rate, ch: normalise(ch, 0.14) };
+  },
+  dropsLight() { return drops(7, 11); },
+  dropsHeavy() { return drops(7, 95); },
+  dropsSlow() { // slow motion: single drops, each a round, stretched 'plop' on the visor, tank or tarmac
+    const rate = 24000, sec = 13, ch = stereo(rate, sec);
+    for (let k = 0; k < 34; k++) {
+      const t = ((k + range(0.05, 0.95)) / 34) * sec, a = 0.12 + 0.88 * Math.pow(rnd(), 1.8), pan = range(-0.95, 0.95), f = range(190, 620) * (1.25 - 0.45 * a), rise = range(0.15, 0.6), q = range(8, 17);
+      stamp(ch, rate, t, 0.55, pan, (x, u) => a * (1 - u) * Math.min(1, x * 260) * Math.exp(-x * q) * (Math.sin(TAU * f * (x + rise * x * x)) + 0.22 * Math.sin(TAU * f * 2.4 * x) * Math.exp(-x * 14)));
+      for (let c = 0; c < 4; c++) { // the crown of droplets falling back
+        const cf = range(700, 1700), ca = a * range(0.03, 0.12);
+        stamp(ch, rate, t + range(0.12, 0.5), 0.12, clamp1(pan + range(-0.3, 0.3)), (x, u) => ca * hann(Math.sqrt(u)) * Math.sin(TAU * cf * (x + 0.8 * x * x)));
+      }
+    }
+    echo(ch, rate, 0.29, 0.2);
+    return { rate, ch: normalise(ch, 0.09, 0.7) };
   },
   rumble() { // milled strip, 100 grooves per second at rate 1 (about 35 m/s)
     const rate = 24000, sec = 0.5, ch = [new Float32Array(rate * sec)];
@@ -250,32 +330,125 @@ export const LOOPS = {
     for (const [t, a] of [[0, 0.6], [0.032, 1]]) stamp(ch, rate, t, 0.07, -1, (x) => a * (Math.exp(-x * 110) * Math.sin(TAU * 170 * x) + Math.exp(-x * 220) * (0.6 * Math.sin(TAU * 1350 * x) + 0.4 * wn())));
     return { rate, ch: normalise(ch, 0.2) };
   },
-  crash() { // hit, tumbling metal, glass and a slide that dies with the black screen
-    const rate = 32000, sec = 2.1, n = Math.floor(rate * sec), ch = stereo(rate, sec);
-    stamp(ch, rate, 0, 0.7, 0, (x) => 2.6 * Math.exp(-x * 7) * Math.sin(TAU * (40 * x + 2.4 * (1 - Math.exp(-x * 22)))) + 2.2 * Math.exp(-x * 34) * wn());
-    const hits = [[0.004, 1], [0.12, 0.55], [0.33, 0.7], [0.52, 0.35], [0.78, 0.42], [1.12, 0.2], [1.4, 0.1]];
-    for (const [t, a] of hits) {
-      const pan = range(-0.5, 0.5);
-      stamp(ch, rate, t, 0.16, pan, (x) => a * (1.2 * Math.exp(-x * 26) * Math.sin(TAU * 82 * x) + Math.exp(-x * 60) * wn()));
-      for (let m = 0; m < 11; m++) {
-        const f = 210 * Math.pow(1.36, m) * range(0.9, 1.1), q = range(9, 30) + m * 2.5, g = (a * range(0.1, 0.32)) / (1 + m * 0.1);
-        stamp(ch, rate, t, Math.min(0.5, sec - t), pan, (x) => g * Math.exp(-x * q) * Math.sin(TAU * f * x));
+  thunderA() { return thunder(10, [[0, 1, 1.1], [1.3, 0.55, 1.6], [3.1, 0.7, 2.2], [5.6, 0.3, 2]], 1); },
+  thunderB() { return thunder(12, [[0, 0.45, 1.8], [1.9, 1, 2], [4.4, 0.5, 2.4], [7, 0.35, 2.2]], 1.5); },
+  crack() { // a close strike: tearing leader, then the whip-crack and its concussion
+    const rate = 32000, sec = 1.6, n = Math.floor(rate * sec), ch = stereo(rate, sec);
+    for (const d of ch) {
+      const tear = bandFn(rate, 900, 9000), bark = bandFn(rate, 160, 2200);
+      let spit = 0;
+      for (let i = 0; i < n; i++) {
+        const t = i / rate, a = t - 0.09;
+        if (rnd() < 0.012) spit = rnd();
+        spit *= 0.993;
+        d[i] = tear() * spit * 5 * (a < 0 ? 0.25 + t * 4 : Math.exp(-a * 5)) + (a > 0 ? bark() * 7 * Math.exp(-a * 9) * (0.4 + spit) + 1.3 * Math.exp(-a * 6) * Math.sin(TAU * (38 * a + 1.8 * (1 - Math.exp(-a * 25)))) : 0);
+        d[i] = Math.tanh(d[i] * 1.3) * Math.min(1, (sec - t) * 3);
       }
     }
-    for (let k = 0; k < 90; k++) {
-      const f = range(3200, 9000), a = range(0.05, 0.22);
-      stamp(ch, rate, 0.03 + Math.pow(rnd(), 2) * 1.1, 0.05, range(-0.9, 0.9), (x) => a * Math.exp(-x * 90) * Math.sin(TAU * f * x));
-    }
+    return { rate, ch: normalise(ch, 0.25) };
+  },
+  // ---- cinematic crash, already in extreme slow motion (audio.js places each stem on state.phaseT) ----
+  crashHit() { // the blow: one instant of real time, then the world stretches into a falling sub-bass
+    const rate = 24000, sec = 5, n = rate * sec, ch = stereo(rate, sec);
     for (const d of ch) {
-      const scrape = bandFn(rate, 500, 3300);
-      let chatter = 0;
+      const crunch = bandFn(rate, 90, 900), snap = bandFn(rate, 700, 7000), dust = bandFn(rate, 60, 340);
+      let grain = 0;
       for (let i = 0; i < n; i++) {
         const t = i / rate;
-        if (i % 700 === 0) chatter = 0.3 + rnd();
-        const x = d[i] + scrape() * 1.5 * chatter * Math.min(1, t * 5) * Math.exp(-t * 1.9);
-        d[i] = Math.tanh(x * 1.1) * Math.min(1, (sec - t) * 2.2);
+        if (rnd() < 0.0016 + 0.004 * Math.exp(-t * 1.6)) grain = rnd();
+        grain *= 0.9975;
+        const sub = Math.sin(TAU * (25 * t + 30 * (1 - Math.exp(-t * 1.7)) / 1.7)) * Math.exp(-t * 0.95) * Math.min(1, t * 300);
+        const x = sub * 1.7 + snap() * 5 * Math.exp(-t * 26) + crunch() * 7 * (Math.exp(-t * 5) + 1.5 * grain * Math.exp(-t * 0.8)) + dust() * 1.6 * Math.exp(-t * 0.7);
+        d[i] = Math.tanh(x * 0.9) * Math.min(1, (sec - t) * 1.5);
       }
     }
-    return { rate, ch: normalise(ch, 0.3) };
+    return { rate, ch: normalise(ch, 0.26) };
+  },
+  crashMetal() { // frame groaning, fairing ripping, parts ringing as they leave, sparks along the ground
+    const rate = 24000, sec = 5, ch = stereo(rate, sec), n = rate * sec;
+    for (const [t, dur, f, pan, a] of [[0.25, 1.3, 58, -0.3, 0.8], [1.45, 1.1, 83, 0.45, 0.6], [2.55, 1.5, 47, -0.1, 0.8], [3.7, 1, 71, 0.3, 0.45]]) {
+      let ph = 0, jit = 1;
+      stamp(ch, rate, t, dur, pan, (x, u) => { // stick-slip friction: jittery pulses with a gliding vowel
+        if (rnd() < 0.004) jit = range(0.8, 1.2);
+        ph += (f * jit * (1 + 0.7 * u)) / rate;
+        const p = ph % 1, v = 7 + 9 * Math.sin(Math.PI * u);
+        return a * hann(Math.sqrt(u)) * Math.exp(-p * 4) * (Math.sin(TAU * p * v) + 0.6 * Math.sin(TAU * p * v * 2.7));
+      });
+    }
+    for (const [t, a] of [[0.08, 0.9], [0.62, 0.6], [1.15, 0.75], [1.9, 0.5], [2.6, 0.6], [3.3, 0.45], [4.05, 0.4]]) {
+      const pan = range(-0.8, 0.8), base = range(105, 190);
+      stamp(ch, rate, t, 0.12, pan, (x) => a * Math.exp(-x * 38) * (wn() * 0.5 + Math.sin(TAU * 60 * x)));
+      for (let m = 0; m < 7; m++) {
+        const f = base * Math.pow(1.52, m) * range(0.93, 1.07), q = range(2.2, 5) + m * 0.9, g = a * range(0.08, 0.26);
+        stamp(ch, rate, t, Math.min(1.1, sec - t), pan, (x, u) => g * Math.exp(-x * q) * (1 - u) * Math.sin(TAU * f * x));
+      }
+    }
+    for (const [t0, dur, count] of [[0.45, 0.75, 70], [1.75, 0.7, 60], [3, 0.8, 45]]) { // plastic tearing: accelerating snaps
+      const pan = range(-0.6, 0.6);
+      for (let k = 0; k < count; k++) {
+        const f = range(480, 2100), a = range(0.06, 0.34);
+        stamp(ch, rate, t0 + dur * Math.sqrt(rnd()), 0.02, clamp1(pan + range(-0.3, 0.3)), (x) => a * Math.exp(-x * 260) * (Math.sin(TAU * f * x) + 0.8 * wn()));
+      }
+    }
+    for (let k = 0; k < 130; k++) { // sparks
+      const f = range(2600, 8000), a = range(0.02, 0.1), t = 2.1 + 2.7 * rnd();
+      stamp(ch, rate, t, 0.03, range(-1, 1), (x) => a * Math.exp(-x * 170) * (Math.sin(TAU * f * x) + 0.4 * wn()));
+    }
+    for (const d of ch) {
+      const drag = bandFn(rate, 380, 2300);
+      let c = 0.6, to = 0.6;
+      for (let i = 0; i < n; i++) {
+        const t = i / rate;
+        if (i % 1500 === 0) to = 0.2 + rnd();
+        c += (to - c) * 0.002;
+        d[i] += drag() * 0.75 * c * Math.max(0, Math.min(1, (t - 1.9) * 0.9));
+      }
+      tail(d, rate);
+      for (let i = 0; i < n; i++) d[i] = Math.tanh(d[i] * 1.1) * Math.min(1, (sec - i / rate) * 3);
+    }
+    return { rate, ch: normalise(ch, 0.2) };
+  },
+  crashGlass() { // cracks race through the windscreen, it bursts at 1.0 s, and shards sing past the helmet
+    const rate = 24000, sec = 3.6, ch = stereo(rate, sec);
+    for (const [t, a] of [[0, 0.7], [0.34, 0.5], [0.58, 0.6], [0.74, 0.7], [0.85, 0.8], [0.92, 0.9]]) {
+      stamp(ch, rate, t, 0.09, range(-0.4, 0.4), (x) => a * (Math.exp(-x * 420) * wn() * 1.4 + Math.exp(-x * 75) * (0.5 * Math.sin(TAU * 1780 * x) + 0.35 * Math.sin(TAU * 2910 * x))));
+      for (let k = 0; k < 9; k++) stamp(ch, rate, t + 0.02 + rnd() * 0.2, 0.012, range(-0.6, 0.6), (x) => a * 0.3 * Math.exp(-x * 600) * wn());
+    }
+    for (let c = 0; c < 2; c++) {
+      const burst = bandFn(rate, 1500, 8000), s = Math.floor(rate * 1);
+      for (let i = s; i < ch[c].length; i++) { const x = (i - s) / rate; ch[c][i] += burst() * 5 * Math.min(1, x * 400) * (Math.exp(-x * 11) + 0.18 * Math.exp(-x * 2.2)); }
+    }
+    for (let k = 0; k < 140; k++) {
+      const t = 1 + 2.35 * Math.pow(rnd(), 1.6), f = range(1250, 5600), q = range(7, 26), a = range(0.04, 0.24) * (1.2 - (t - 1) / 3), spin = range(9, 26), dur = Math.min(0.32, sec - t);
+      stamp(ch, rate, t, dur, range(-1, 1), (x, u) => a * (1 - u) * Math.exp(-x * q) * (Math.sin(TAU * f * x) + 0.45 * Math.sin(TAU * f * 2.71 * x)) * (0.65 + 0.35 * Math.sin(TAU * spin * x)));
+    }
+    for (const d of ch) {
+      tail(d, rate);
+      for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i]) * Math.min(1, (sec - i / rate) * 4);
+    }
+    return { rate, ch: normalise(ch, 0.15) };
+  },
+  crashRise() { // debris coming at the face: grows for 1.6 s and stops dead at the visor
+    const rate = 24000, sec = 1.6, n = Math.floor(rate * sec), ch = stereo(rate, sec);
+    for (let c = 0; c < 2; c++) {
+      const air = bandFn(rate, 160, 700), edge = bandFn(rate, 900, 6000);
+      for (let i = 0; i < n; i++) {
+        const u = i / n, t = i / rate, g = u * u * u;
+        ch[c][i] = g * (air() * 4 + edge() * 2.2 * u * (0.7 + 0.3 * Math.sin(TAU * (7 * t + 6 * t * t) + c * 2)) + 0.9 * Math.sin(TAU * (34 * t + 16 * t * t))) * Math.min(1, (n - i) / 100);
+      }
+    }
+    for (let k = 0; k < 46; k++) {
+      const u = Math.sqrt(rnd()), dur = Math.min(0.2, sec * (1 - u)), f = range(1600, 5200), a = 0.22 * u * u;
+      if (dur > 0.01) stamp(ch, rate, u * sec, dur, range(-1, 1), (x, v) => a * hann(v) * Math.sin(TAU * f * x));
+    }
+    return { rate, ch: normalise(ch, 0.24) };
+  },
+  visor() { // hard plastic cracking a hand's width from the ears
+    const rate = 32000, sec = 0.3, ch = stereo(rate, sec);
+    for (const [t, a, pan] of [[0, 1, -0.1], [0.021, 0.6, 0.35], [0.048, 0.75, -0.4], [0.083, 0.4, 0.2], [0.12, 0.3, 0]]) {
+      stamp(ch, rate, t, 0.12, pan, (x) => a * (Math.exp(-x * 700) * wn() * 2.4 + Math.exp(-x * 90) * (0.7 * Math.sin(TAU * 1240 * x) + 0.6 * Math.sin(TAU * 2370 * x) + 0.4 * Math.sin(TAU * 4100 * x)) + Math.exp(-x * 34) * 1.1 * Math.sin(TAU * 118 * x)));
+    }
+    for (const d of ch) for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i] * 1.3) * Math.min(1, (sec - i / rate) * 12);
+    return { rate, ch: normalise(ch, 0.4) };
   },
 };

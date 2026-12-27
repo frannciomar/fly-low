@@ -1,18 +1,19 @@
 // Fairing, windshield, instrument nacelle, tank. All in camera space (rider's eye at 0,0,0).
 import * as THREE from 'three';
 import { V, lerp, smooth, grid, sweep, lathe, blob, plate, roundRectPts } from './geo.js';
+import { SLOT } from './themes.js';
 
-export const RED = 0x9c0a10, BLACK = 0x17181b, DARK = 0x0c0d0f, GUN = 0x4a4d52, SILVER = 0xb9bdc2, GOLD = 0xc08a35, WHITE = 0xe8e8e4;
+export const RED = { slot: SLOT.accent }, BODY = { slot: SLOT.body }, BODY2 = { slot: SLOT.tank }, BLUE = { slot: SLOT.fork }, BLACK = 0x17181b, DARK = 0x0c0d0f, GUN = 0x4a4d52, SILVER = 0xb9bdc2, GOLD = 0xc08a35, WHITE = 0xe8e8e4;
 export const TFT_W = 0.28, TFT_H = 0.175;
 
 // Lower/side rim of the screen, where glass meets fairing. u in [-1, 1].
 const rim = (u, o) => {
   const a = u * 1.54, c = Math.cos(a);
-  return o.set(0.262 * Math.sin(a), -0.295 - 0.05 * c, -0.5 - 0.46 * Math.pow(c, 0.85));
+  return o.set(0.228 * Math.sin(a), -0.142 - 0.10 * c, -0.54 - 0.44 * Math.pow(c, 0.85));
 };
 const top = (u, o) => {
   const a = u * 1.54, c = Math.cos(a);
-  return o.set(0.25 * Math.sin(a), -0.287 + 0.196 * Math.pow(c, 0.62), -0.51 - 0.235 * c);
+  return o.set(0.216 * Math.sin(a), -0.134 + 0.182 * Math.pow(c, 0.62), -0.55 - 0.20 * c);
 };
 const EYE = { toward: V(0, 0, 0) };
 const A = V(0, 0, 0), B = V(0, 0, 0), C = V(0, 0, 0);
@@ -32,34 +33,59 @@ export function buildFairing(b) {
       rim(q, o);
       const roll = Math.sin(Math.min(1, w * 5) * Math.PI / 2) * 0.007;
       const out = Math.pow(w, 0.9);
-      o.x += sd * out * 0.21 * Math.pow(Math.abs(Math.sin(a)), 0.7);
-      o.y += roll - 0.015 * w - 0.15 * w * w * w + 0.022 * Math.sin(w * Math.PI) * Math.abs(Math.sin(a));
+      o.x += sd * out * 0.075 * Math.pow(Math.abs(Math.sin(a)), 0.7);
+      const ridge = w < 0.44 ? w / 0.44 : (1 - w) / 0.56; // hard shoulder line instead of a rounded cheek
+      o.y += roll - 0.045 * w - 0.17 * w * w + 0.036 * ridge * Math.pow(Math.abs(Math.sin(a)), 0.7);
+      o.x += sd * 0.016 * ridge * Math.abs(Math.sin(a));
       o.z += 0.07 * w - 0.10 * w * Math.cos(a);
     };
-    b.add('paint', grid(cheek(0, 0.44), 28, 10, EYE), null, RED);
-    b.add('paint', grid(cheek(0.44, 0.475), 28, 1, EYE), null, WHITE);
-    b.add('paint', grid(cheek(0.475, 1), 28, 9, EYE), null, 0x24262b);
+    b.add('paint', grid(cheek(0, 0.44), 28, 10, EYE), null, BODY);
+    b.add('paint', grid(cheek(0.44, 0.475), 28, 1, EYE), null, RED);
+    b.add('paint', grid(cheek(0.475, 1), 28, 9, EYE), null, { slot: SLOT.under });
     // flank running back beside the tank: carbon ledge + painted shoulder
     const back = (x0, y0, x1, y1) => (u, v, o) => {
       const z = lerp(-0.52, -0.06, v), k = smooth(0, 0.35, v);
       o.set(sd * lerp(x0, x1, u) * (1 - 0.18 * k), lerp(y0, y1, Math.pow(u, 1.5)) - 0.05 * k - 0.012 * Math.sin(u * Math.PI) * -1, z);
     };
     b.add('carbon', grid(back(0.06, -0.415, 0.205, -0.36), 14, 20, EYE));
-    b.add('paint', grid(back(0.205, -0.36, 0.262, -0.315), 8, 20, EYE), null, 0x24262b);
-    b.add('paint', grid(back(0.262, -0.315, 0.34, -0.52), 14, 20, EYE), null, RED);
+    b.add('paint', grid(back(0.205, -0.36, 0.262, -0.315), 8, 20, EYE), null, { slot: SLOT.under });
+    b.add('paint', grid(back(0.262, -0.315, 0.34, -0.52), 14, 20, EYE), null, BODY);
     b.add('rubber', sweep([[sd * 0.205, -0.358, -0.515], [sd * 0.175, -0.392, -0.36], [sd * 0.168, -0.408, -0.2], [sd * 0.168, -0.408, -0.07]], { r: 0.0035, side: V(1, 0, 0), seg: 14, rad: 6 }), null, BLACK);
-    // inner cowl: from the rim down to the instruments, ribbed satin black
-    b.add('satin', grid((u, v, o) => {
-      const q = u * sd; rim(q, A);
-      const a = q * 1.54; B.set(0.135 * Math.sin(a), -0.40, -0.585 - 0.13 * Math.cos(a));
-      o.lerpVectors(A, B, v);
-      o.y -= 0.045 * Math.sin(v * Math.PI) - 0.0025 * Math.pow(Math.max(0, Math.sin(v * 25)), 4);
-    }, 20, 26, EYE), null, BLACK);
+    // shoulders: light painted panel inside the rim beside the screen, then ribbed satin black down to the instruments
+    const inner = (u0, v0, v1, lift) => (u, v, o) => {
+      const q = lerp(u0, 1, u) * sd, w = lerp(v0, v1, v); rim(q, A);
+      const a = q * 1.54; B.set(0.150 * Math.sin(a), -0.262 + 0.040 * Math.cos(a), -0.590 - 0.035 * Math.cos(a)); // the shelf ends in the collar behind the instruments
+      o.lerpVectors(A, B, w);
+      o.y += lift - 0.045 * Math.sin(w * Math.PI) + (lift ? 0 : 0.0025 * Math.pow(Math.max(0, Math.sin(w * 25)), 4));
+    };
+    b.add('satin', grid(inner(0, 0, 1, 0), 20, 26, EYE), null, BLACK);
+    b.add('paint', grid(inner(0.42, 0, 0.34, 0.003), 16, 6, EYE), null, BODY);
+    b.add('paint', grid(inner(0.42, 0.34, 0.365, 0.003), 16, 1, EYE), null, RED);
   }
+  // lower half of the binnacle: from the instrument collar down to the bars
+  b.add('satin', grid((u, v, o) => { const q = u * 2 - 1, w = Math.sqrt(Math.max(0, 1 - q * q * 0.8)); o.set(q * lerp(0.152, 0.175, v), lerp(-0.222 - 0.02 * Math.abs(q), -0.372, v) - 0.010 * Math.sin(v * Math.PI) * w, lerp(-0.605, -0.50, v) - 0.02 * w); }, 20, 12, EYE), null, BLACK);
   // airbox shroud between instruments and tank: nothing below shows the road
-  b.add('satin', grid((u, v, o) => { const q = u * 2 - 1; o.set(q * 0.19, lerp(-0.325, -0.415, Math.pow(v, 0.6)) - 0.02 * Math.cos(q * 1.5), lerp(-0.8, -0.33, v)); }, 14, 12, EYE), null, 0x0b0c0e);
+  b.add('satin', grid((u, v, o) => { const q = u * 2 - 1; o.set(q * 0.19, lerp(-0.325, -0.415, Math.pow(v, 0.6)) - 0.02 * Math.cos(q * 1.5), lerp(-0.8, -0.26, v)); }, 14, 12, EYE), null, 0x050506);
   // rubber edge trim around the base of the screen
   b.add('rubber', sweep(Array.from({ length: 25 }, (_, i) => rim(-1 + i / 12, V(0, 0, 0)).clone().add(V(0, 0.002, 0))), { r: 0.0042, side: V(0, 1, 0), seg: 48, rad: 6 }), null, 0x101113);
+}
+
+/** Exposed trellis frame beside the tank and the supercharger plumbing under the bars. */
+export function buildFrame(b) {
+  const tube = (p, q, r = 0.0072, c = { slot: SLOT.frame }, key = 'paint') => b.add(key, sweep([p, p.map((x, i) => (x + q[i]) / 2), q], { r, side: V(1, 0, 0), seg: 4, rad: 12 }), null, c);
+  for (const sd of [-1, 1]) {
+    const inner = (t) => [sd * lerp(0.128, 0.226, t), lerp(-0.352, -0.372, t), lerp(-0.435, -0.07, t)], outer = (t) => [sd * lerp(0.192, 0.292, t), lerp(-0.330, -0.352, t), lerp(-0.440, -0.09, t)];
+    tube(inner(0), inner(1), 0.0088); tube(outer(0), outer(1), 0.0088);
+    for (let i = 0; i < 5; i++) tube((i & 1 ? outer : inner)(0.06 + i * 0.18), (i & 1 ? inner : outer)(0.06 + (i + 1) * 0.18), 0.0062);
+    for (let i = 0; i < 6; i++) b.add('paint', blob(0.0112, 0.0105, 0.0112, { n: 2, m: 2, nu: 10, nv: 6 }), { p: (i & 1 ? outer : inner)(0.06 + i * 0.18) }, { slot: SLOT.frame }); // weld nodes
+  }
+  // compressor volute (left) and charge pipe into the plenum
+  const c = [-0.128, -0.372, -0.315], turn = Array.from({ length: 20 }, (_, i) => { const a = -0.6 + i / 19 * 5.4, r = 0.030; return [c[0] + Math.cos(a) * r, c[1] + 0.004, c[2] + Math.sin(a) * r]; });
+  b.add('metal', sweep(turn, { r: (t) => { const q = lerp(0.007, 0.0145, t); return [q, q]; }, side: V(0, 1, 0), seg: 40, rad: 14 }), null, SILVER);
+  b.add('metal', lathe([[0, 0.010], [0.006, 0.010], [0.0075, 0.004], [0.017, 0.003], [0.020, 0.010], [0.024, 0.010], [0.024, -0.008]], 32), { p: [c[0], c[1] + 0.006, c[2]], r: [-Math.PI / 2, 0, 0] }, GUN);
+  for (let i = 0; i < 7; i++) b.add('metal', blob(0.0012, 0.0075, 0.0022, { n: 4, nu: 8, nv: 4 }), { p: [c[0] + Math.cos(i * 0.898) * 0.0115, c[1] + 0.0105, c[2] + Math.sin(i * 0.898) * 0.0115], r: [-Math.PI / 2, 0, -i * 0.898 + 0.9] }, 0xd6d9dc);
+  b.add('metal', sweep([[c[0] + 0.02, c[1], c[2] - 0.036], [-0.06, -0.372, -0.372], [0.02, -0.374, -0.378], [0.10, -0.372, -0.352]], { r: 0.0135, side: V(0, 1, 0), seg: 24, rad: 16 }), null, SILVER);
+  for (const x of [-0.055, 0.045]) b.add('metal', lathe([[0.0152, -0.004], [0.0160, -0.003], [0.0160, 0.003], [0.0152, 0.004]], 24), { p: [x, -0.3725, -0.3745], r: [0, Math.PI / 2, 0] }, { slot: SLOT.fork });
 }
 
 export function buildGlassEdge(b) {
@@ -122,41 +148,40 @@ vec4 drops(vec2 uv, float size, float flow, float amount, float stretch){
   return m;
 }
 
-/** Instrument nacelle, origin at the TFT centre, facing +Z. */
-export function buildNacelle(b) {
+/** Compact instrument pod, origin at the LCD centre, facing +Z. Name plate above the glass. */
+export function buildNacelle(b, decal) {
   const w = TFT_W, h = TFT_H;
-  b.add('carbon', plate(roundRectPts(w + 0.062, h + 0.056, 0.032, 6, 0.1), 0.02, { spline: false, bevel: 0.006, tess: 0.035 }), { p: [0, -0.004, -0.034] });
-  // bezel ring with a real opening
-  const ring = (ew, eh, r, z) => { const pts = roundRectPts(ew, eh, r, 8); return (k) => [...pts[k % pts.length], z]; };
-  const loops = [ring(w + 0.034, h + 0.034, 0.02, -0.012), ring(w + 0.034, h + 0.034, 0.02, 0.0), ring(w + 0.03, h + 0.03, 0.018, 0.0055), ring(w + 0.022, h + 0.022, 0.014, 0.0075), ring(w + 0.012, h + 0.012, 0.01, 0.0068), ring(w + 0.003, h + 0.003, 0.006, 0.0015), ring(w + 0.001, h + 0.001, 0.005, -0.004)];
-  b.add('satin', grid((u, v, o) => { const k = Math.round(u * 36), j = Math.round(v * 6); o.set(...loops[j](k)); }, 36, 6, { wrap: true }), null, 0x131417);
-  // sun hood
-  b.add('satin', grid((u, v, o) => {
-    const q = u * 2 - 1, e = Math.pow(Math.abs(q), 5);
-    o.set(q * (w / 2 + 0.024 - v * 0.006), h / 2 + 0.018 + 0.006 * Math.sin(v * Math.PI) - e * 0.012 + v * 0.004, lerp(-0.026, 0.026 - e * 0.02, v));
-  }, 36, 8), null, 0x101114);
-  b.add('satin', sweep(Array.from({ length: 15 }, (_, i) => { const q = -1 + i / 7, e = Math.pow(Math.abs(q), 5); return [q * (w / 2 + 0.018), h / 2 + 0.022 - e * 0.012, 0.026 - e * 0.02]; }), { r: 0.0022, side: V(0, 1, 0), seg: 40, rad: 8 }), null, 0x1b1c20);
-  for (const x of [-1, 1]) for (const y of [-1, 1]) {
-    b.add('metal', lathe([[0, 0.0005], [0.0018, 0.0005], [0.002, 0.002], [0.0038, 0.0018], [0.0044, 0.0004], [0.0044, -0.002]], 18), { p: [x * (w / 2 + 0.0235), y * (h / 2 + 0.006) - 0.004, -0.007] }, SILVER);
+  const pts = [[-0.128, -0.118], [0.128, -0.118], [0.176, -0.088], [0.192, 0.06], [0.176, 0.118], [0.118, 0.148], [-0.118, 0.148], [-0.176, 0.118], [-0.192, 0.06], [-0.176, -0.088]].reverse();
+  b.add('satin', plate(pts, 0.022, { spline: false, bevel: 0.008, tess: 0.05 }), { p: [0, 0, -0.034] }, { slot: SLOT.housing });
+  b.add('chrome', sweep(roundRectPts(w + 0.034, h + 0.034, 0.022, 8).map(([x, y]) => [x, y, -0.002]), { r: 0.0022, side: V(0, 0, 1), seg: 108, rad: 6, closed: true, cap: false }), null, { slot: SLOT.bezel });
+  const ring = (ew, eh, r, z) => { const p = roundRectPts(ew, eh, r, 8); return (k) => [...p[k % p.length], z]; };
+  const loops = [ring(w + 0.030, h + 0.030, 0.020, -0.012), ring(w + 0.030, h + 0.030, 0.020, 0.0), ring(w + 0.026, h + 0.026, 0.018, 0.005), ring(w + 0.019, h + 0.019, 0.014, 0.0066), ring(w + 0.011, h + 0.011, 0.01, 0.006), ring(w + 0.003, h + 0.003, 0.006, 0.0015), ring(w + 0.001, h + 0.001, 0.005, -0.004)];
+  b.add('satin', grid((u, v, o) => { const k = Math.round(u * 36), j = Math.round(v * 6); o.set(...loops[j](k)); }, 36, 6, { wrap: true }), null, 0x0b0c0e);
+  for (const x of [-1, 1]) for (const y of [-0.066, 0.092]) {
+    b.add('metal', lathe([[0, 0.0005], [0.002, 0.0005], [0.0022, 0.0024], [0.0046, 0.0022], [0.0052, 0.0004], [0.0052, -0.002]], 18), { p: [x * 0.168, y, -0.004] }, SILVER);
   }
+  decal(grid((u, v, o) => o.set(lerp(-0.075, 0.075, u), lerp(0.110, 0.138, v), -0.0032), 1, 1));
 }
 
 // ---- tank ----
-const TZ0 = -0.425, TZ1 = -0.015;
+const TZ0 = -0.348, TZ1 = 0.05;
+// faceted section: flat top, sharp shoulder, undercut knee recess. [a, x, drop]
+const SECTION = [[0, 0, 0], [0.30, 0.46, 0.030], [0.56, 0.86, 0.25], [0.78, 1, 0.56], [1, 0.86, 1]];
 function tankPoint(a, v, o, lift = 0) { // a in [-1,1] across, v front -> back
-  const z = lerp(TZ0, TZ1, v);
-  const w = 0.098 + 0.05 * smooth(0, 0.4, v) - 0.035 * smooth(0.55, 1, v);
+  const z = lerp(TZ0, TZ1, v), q = Math.min(1, Math.abs(a));
+  const w = 0.102 + 0.052 * smooth(0, 0.4, v) - 0.035 * smooth(0.55, 1, v);
   const nose = v < 0.12 ? 1 - Math.sqrt(1 - Math.pow(1 - v / 0.12, 2)) : 0;
-  const crest = -0.306 + 0.026 * smooth(0, 0.35, v) - 0.085 * smooth(0.45, 1, v) - 0.075 * nose;
-  const an = a * Math.PI / 2, s = Math.sin(an), c = Math.cos(an), h = 0.15;
-  const x = Math.sign(s) * w * Math.pow(Math.abs(s), 0.72) * (1 - 0.12 * nose);
-  const chan = 0.0045 * Math.exp(-Math.pow((Math.abs(a) - 0.42) / 0.05, 2)) * smooth(0.05, 0.3, v);
-  return o.set(x, crest - h + h * Math.pow(Math.max(0, c), 0.72) - chan + lift, z + 0.01 * nose);
+  const crest = -0.292 + 0.026 * smooth(0, 0.35, v) - 0.085 * smooth(0.45, 1, v) - 0.075 * nose;
+  let i = 0; while (i < 3 && q > SECTION[i + 1][0]) i++;
+  const [a0, x0, d0] = SECTION[i], [a1, x1, d1] = SECTION[i + 1], k = (q - a0) / (a1 - a0);
+  const dome = 0.004 * (1 - Math.min(1, q / 0.30) ** 2);
+  return o.set(Math.sign(a) * w * lerp(x0, x1, k) * (1 - 0.12 * nose), crest - 0.15 * lerp(d0, d1, k) + dome + lift, z + 0.01 * nose);
 }
 export function buildTank(b, decal) {
-  b.add('paint', grid((u, v, o) => tankPoint(u * 2 - 1, v, o), 44, 30, EYE), null, RED);
+  b.add('paint', grid((u, v, o) => tankPoint((u * 2 - 1) * 0.30, v, o), 14, 30, EYE), null, BODY2);
+  for (const sd of [-1, 1]) for (let i = 1; i < 4; i++) b.add('paint', grid((u, v, o) => tankPoint(sd * lerp(SECTION[i][0], SECTION[i + 1][0], u), v, o), 5, 30, EYE), null, i === 3 ? { slot: SLOT.under } : BODY2);
   // twin racing stripe laid on the paint
-  for (const s of [-1, 1]) b.add('paint', grid((u, v, o) => tankPoint(s * lerp(0.2, 0.245, u), lerp(0.14, 0.99, v), o, 0.0006), 2, 36, EYE), null, WHITE);
+  for (const s of [-1, 1]) b.add('paint', grid((u, v, o) => tankPoint(s * lerp(0.262, 0.296, u), lerp(0.10, 0.99, v), o, 0.0007), 2, 36, EYE), null, RED);
   const cv = 0.245; tankPoint(0, cv, A); tankPoint(0, cv + 0.02, B);
   const t = { p: [0, A.y + 0.0035, A.z], r: [-Math.PI / 2 - Math.atan2(B.y - A.y, B.z - A.z), 0, 0] };
   b.add('metal', lathe([[0.041, -0.012], [0.041, 0.003], [0.039, 0.0052], [0.0335, 0.0055], [0.032, 0.004], [0.032, 0.002]], 56), t, 0x33363b);
@@ -172,11 +197,11 @@ export function buildTank(b, decal) {
 }
 
 /** Top yoke; local x right, y forward, z up the steering axis. */
-export const FORK_X = 0.098;
+export const FORK_X = 0.104;
 export function buildYoke(b) {
-  const half = [[0.034, 0.03], [0.064, 0.026], [0.098, 0.0365], [0.128, 0.022], [0.128, -0.022], [0.098, -0.0365], [0.07, -0.027], [0.04, -0.036]];
+  const half = [[0.034, 0.03], [0.064, 0.026], [0.104, 0.039], [0.137, 0.023], [0.137, -0.023], [0.104, -0.039], [0.07, -0.027], [0.04, -0.036]];
   const pts = [[0, 0.034], ...half, [0, -0.052], ...half.slice().reverse().map(([x, y]) => [-x, y])];
-  b.add('metal', plate(pts, 0.013, { bevel: 0.0035, curve: 90, tess: 0.02, holes: [[0.055, -0.002, 0.013, 0.010], [-0.055, -0.002, 0.013, 0.010]] }), { p: [0, 0, -0.013] }, 0x7d8187);
+  b.add('metal', plate(pts, 0.013, { bevel: 0.0035, curve: 90, tess: 0.02, holes: [[0.055, -0.002, 0.013, 0.010], [-0.055, -0.002, 0.013, 0.010]] }), { p: [0, 0, -0.013] }, 0x4c5056);
   b.add('satin', plate([[0.05, 0.02], [-0.05, 0.02], [-0.05, -0.02], [0.05, -0.02]], 0.002, { spline: false, bevel: 0 }), { p: [0, 0, -0.022] }, 0x050506);
   // steering stem nut: flanged ring, castle nut, hollow stem
   b.add('metal', lathe([[0.025, 0.002], [0.025, 0.006], [0.0235, 0.0078], [0.0205, 0.008], [0.0195, 0.0072]], 44), null, 0x2b2d31);
@@ -185,8 +210,13 @@ export function buildYoke(b) {
   for (const s of [-1, 1]) {
     const p = [s * FORK_X, 0, 0];
     b.add('metal', lathe([[0.0285, 0.003], [0.0285, 0.011], [0.027, 0.0128], [0.0235, 0.013]], 44), { p }, 0x24262a);
-    b.add('metal', lathe([[0.0236, 0.011], [0.0236, 0.0165], [0.022, 0.018], [0.0135, 0.0185], [0.0128, 0.0165]], 40), { p }, GOLD);
-    b.add('metal', lathe([[0.0118, 0.015], [0.0118, 0.022], [0.0106, 0.0235], [0.006, 0.0235], [0.0052, 0.0205], [0, 0.0205]], 6, 0.3), { p }, s > 0 ? 0x2f58a8 : GOLD);
+    // broad anodised cap with two damping adjusters
+    b.add('metal', lathe([[0.0262, 0.010], [0.0262, 0.0185], [0.0245, 0.0205], [0.0205, 0.0208], [0.0195, 0.0196], [0, 0.0196]], 44), { p }, BLUE);
+    for (const q of [-1, 1]) {
+      const c = [p[0] + q * 0.0088, -0.002, 0.0196];
+      b.add('metal', lathe([[0.0062, -0.001], [0.0062, 0.0034], [0.0052, 0.0044], [0, 0.0044]], 20), { p: c }, q > 0 ? 0x0d0e10 : SILVER);
+      b.add('satin', blob(0.0040, 0.0007, 0.0006, { n: 6, m: 5, nu: 8, nv: 4 }), { p: [c[0], c[1], 0.0243], r: [0, 0, q * 0.7] }, q > 0 ? WHITE : 0x08090a);
+    }
     // pinch bolts and the clip-on clamp under the plate
     b.add('metal', lathe([[0, 0.002], [0.0028, 0.002], [0.003, 0.0052], [0.0046, 0.005], [0.005, 0.0035], [0.005, -0.003]], 16), { p: [s * 0.075, -0.029, 0.004], r: [1.2, 0, 0] }, SILVER);
     b.add('metal', lathe([[0.027, -0.05], [0.034, -0.048], [0.034, -0.024], [0.031, -0.021], [0.026, -0.021]], 32), { p }, 0x1c1d20);

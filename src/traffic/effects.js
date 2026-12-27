@@ -74,12 +74,12 @@ export function createEffects(scene, mobile) {
     A.iA.setXYZW(n, x, y, z, hl); A.iB.setXYZW(n, fx, fy, fz, hw); A.iC.setXYZW(n, r, g, b, w);
   };
   return {
-    fog, beam, discs,
-    begin() { ng = np = nh = 0; },
-    glow(x, y, z, size, r, g, b) { if (ng >= CAP) return; G.a.iPos.setXYZW(ng, x, y, z, size); G.a.iCol.setXYZ(ng++, r, g, b); },
+    fog, beam, discs, gain: 1, // gain dims everything drawn by a vehicle that is dissolving
+    begin() { ng = np = nh = 0; this.gain = 1; },
+    glow(x, y, z, size, r, g, b) { if (ng >= CAP) return; G.a.iPos.setXYZW(ng, x, y, z, size); G.a.iCol.setXYZ(ng++, r * this.gain, g * this.gain, b * this.gain); },
     // f = unit forward vector of the decal, hl/hw half length and half width
-    pool(x, y, z, fx, fy, fz, hl, hw, r, g, b, fan) { if (np < CAP) decal(P.a, np++, x, y, z, fx, fy, fz, hl, hw, r, g, b, fan); },
-    shadow(x, y, z, fx, fy, fz, hl, hw, k) { if (nh < 64) decal(H.a, nh++, x, y, z, fx, fy, fz, hl, hw, 0, 0, 0, k); },
+    pool(x, y, z, fx, fy, fz, hl, hw, r, g, b, fan) { if (np < CAP) decal(P.a, np++, x, y, z, fx, fy, fz, hl, hw, r * this.gain, g * this.gain, b * this.gain, fan); },
+    shadow(x, y, z, fx, fy, fz, hl, hw, k) { if (nh < 64) decal(H.a, nh++, x, y, z, fx, fy, fz, hl, hw, 0, 0, 0, k * this.gain); },
     end() { flush(glow, G.a, ng); flush(pools, P.a, np); flush(shadows, H.a, nh); },
     counts: () => [ng, np, nh], meshes: { glow, pools, shadows },
   };

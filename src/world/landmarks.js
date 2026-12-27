@@ -17,6 +17,7 @@ function peak(R, rings, segs, h, colour) {
   for (let j = 0; j < rings; j++) for (let i = 0; i < segs; i++) { const a = j * (segs + 1) + i, b = a + segs + 1; I.push(a, a + 1, b, a + 1, b + 1, b); }
   g.setAttribute('position', new THREE.Float32BufferAttribute(P, 3)); g.setIndex(I); g.computeVertexNormals();
   const N = g.attributes.normal;
+  for (let i = 0; i <= segs; i++) N.setXYZ(i, 0, 1, 0); // summit ring has no area of its own
   for (let q = 0; q < P.length / 3; q++) { if (q % (segs + 1) === segs) { const f = q - segs; N.setXYZ(q, N.getX(f), N.getY(f), N.getZ(f)); } colour(P[q * 3], P[q * 3 + 1], P[q * 3 + 2], N.getY(q), c); C.push(...c); }
   g.setAttribute('color', new THREE.Float32BufferAttribute(C, 3)); g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(P.length / 3), 1));
   return g;

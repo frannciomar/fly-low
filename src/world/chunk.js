@@ -6,9 +6,12 @@ import { SIGN } from './textures.js';
 import { EDGE, makeRow, height, colour, isCity, tunnelAt, galleryAt } from './biomes.js';
 
 export const L = 192;
-const COLS = [2.4, 2.75, 4, 6, 9, 11, 14, 19, 26, 35, 47, 63, 84, 112, 122, 150, 200, 265, 340, 440, 560, 720];
-const COLS_M = [2.4, 2.75, 4, 6, 9, 11, 14.5, 21, 31, 45, 65, 92, 121.5, 170, 235, 335, 480, 720];
-const NC = (m) => (m ? COLS_M : COLS).length;
+// lateral grid and rows per 192 m for each detail level
+const COLS = [
+  [2.4, 2.75, 4, 6, 9, 11, 14.5, 21, 31, 45, 65, 92, 121.5, 170, 235, 335, 480, 720],
+  [2.4, 2.75, 3.6, 4.8, 6.2, 9, 11, 14, 18.5, 25, 34, 47, 65, 90, 121.5, 165, 225, 310, 420, 560, 720],
+  [2.4, 2.75, 3.4, 4.2, 5.2, 6.4, 7.8, 9.4, 11.2, 13.6, 16.6, 20.5, 26, 34, 45, 60, 82, 112, 122, 150, 200, 265, 340, 440, 560, 720],
+], ROWS = [24, 32, 48];
 const ROAD_ROWS = 48;
 
 function buffers(nv, ni, extra) {
@@ -23,22 +26,27 @@ function buffers(nv, ni, extra) {
 const dirty = (g) => { for (const k in g.attributes) g.attributes[k].needsUpdate = true; };
 
 function roadGeo() {
-  const W = 7, g = buffers((ROAD_ROWS + 1) * W, ROAD_ROWS * (W - 1) * 6, [['aRoad', 4], ['aRoad2', 4]]), ix = g.index.array;
+  const W = 7, g = buffers((ROAD_ROWS + 1) * W, ROAD_ROWS * (W - 1) * 6, [['aRoad', 4], ['aRoad2', 4], ['aDir', 1]]), ix = g.index.array;
   let q = 0;
   for (let j = 0; j < ROAD_ROWS; j++) for (let i = 0; i < W - 1; i++) { const a = j * W + i, b = a + W; ix[q++] = a; ix[q++] = a + 1; ix[q++] = b + 1; ix[q++] = a; ix[q++] = b + 1; ix[q++] = b; }
   return g;
 }
 function terrainGeo(rows, cols) {
-  const nc = cols, g = buffers((rows + 1) * nc * 2, rows * (nc - 1) * 12, [['aMat', 4]]), ix = g.index.array; let q = 0;
-  for (let sd = 0; sd < 2; sd++) { const o = sd * (rows + 1) * nc; for (let j = 0; j < rows; j++) for (let i = 0; i < nc - 1; i++) { const a = o + j * nc + i, b = a + nc; if (sd) { ix[q++] = a; ix[q++] = a + 1; ix[q++] = b + 1; ix[q++] = a; ix[q++] = b + 1; ix[q++] = b; } else { ix[q++] = a; ix[q++] = b + 1; ix[q++] = a + 1; ix[q++] = a; ix[q++] = b; ix[q++] = b + 1; } } }
+  const nc = cols, full = rows * (nc - 1) * 6, g = buffers((rows + 1) * nc * 2, full * 3, [['aMat', 4], ['aRock', 3]]), ix = g.index.array; let q = 0;
+  for (const st of [1, 2]) for (let sd = 0; sd < 2; sd++) {
+    const o = sd * (rows + 1) * nc;
+    for (let j = 0; j < rows; j += st) for (let i = 0; i < nc - 1; i++) { const a = o + j * nc + i, b = a + nc * st; if (sd) { ix[q++] = a; ix[q++] = a + 1; ix[q++] = b + 1; ix[q++] = a; ix[q++] = b + 1; ix[q++] = b; } else { ix[q++] = a; ix[q++] = b + 1; ix[q++] = a + 1; ix[q++] = a; ix[q++] = b; ix[q++] = b + 1; } }
+  }
+  g.userData = { full, box: [new THREE.Box3(), new THREE.Box3()] };
   return g;
 }
 
+const GIRTH = { rock: 1.2, rock2: 1.3, boulder: 1.15, bush: 1.7, snowbank: 1.2 }; // widest reach from the pivot at scale 1
 const OPEN = new Set(['jungle', 'tree', 'bush', 'araucaria', 'palm', 'conifer', 'snowfir', 'birch']);
-const _o = [0, 0, 0, 0, 0];
+const _o = [0, 0, 0, 0, 0, 0, 0, 0];
 // shared by near chunks and far tiles: fills position/normal/colour from the height function
 function* fillTerrain(g, s0, len, rows, cols, H, R, far) {
-  const nc = cols.length, P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, M = g.attributes.aMat.array, ds = len / rows;
+  const nc = cols.length, P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, M = g.attributes.aMat.array, K = g.attributes.aRock.array, ds = len / rows;
   for (let j = -1; j <= rows + 1; j++) {
     const r = R[j + 1] = makeRow(s0 + j * ds);
     for (let sd = 0; sd < 2; sd++) for (let i = 0; i < nc; i++) H[((j + 1) * 2 + sd) * nc + i] = height(r, sd ? 1 : -1, cols[i]);
@@ -46,7 +54,7 @@ function* fillTerrain(g, s0, len, rows, cols, H, R, far) {
   }
   let lo = 1e9, hi = -1e9;
   for (let sd = 0; sd < 2; sd++) {
-    const side = sd ? 1 : -1;
+    const side = sd ? 1 : -1; let bx0 = 1e9, bx1 = -1e9, by0 = 1e9, by1 = -1e9;
     for (let j = 0; j <= rows; j++) {
       const r = R[j + 1], o = (sd * (rows + 1) + j) * nc, h = (j * 2 + 2 + sd) * nc, slope = (R[j + 2].rx - R[j].rx) / (2 * ds);
       for (let i = 0; i < nc; i++) {
@@ -57,25 +65,35 @@ function* fillTerrain(g, s0, len, rows, cols, H, R, far) {
         P[k * 3] = r.rx + side * (r.half + cols[i]); P[k * 3 + 1] = y; P[k * 3 + 2] = -j * ds;
         N[k * 3] = -dy * inv; N[k * 3 + 1] = inv; N[k * 3 + 2] = dsy * inv;
         colour(r, side, cols[i], y, inv, _o);
-        C[k * 3] = _o[0]; C[k * 3 + 1] = _o[1]; C[k * 3 + 2] = _o[2];
+        C[k * 3] = _o[0]; C[k * 3 + 1] = _o[1]; C[k * 3 + 2] = _o[2]; K[k * 3] = _o[5]; K[k * 3 + 1] = _o[6]; K[k * 3 + 2] = _o[7];
         M[k * 4] = _o[3]; M[k * 4 + 1] = y - r.waterY; M[k * 4 + 2] = cols[i]; M[k * 4 + 3] = _o[4];
-        if (y < lo) lo = y; if (y > hi) hi = y;
+        if (y < by0) by0 = y; if (y > by1) by1 = y;
       }
+      bx0 = Math.min(bx0, P[o * 3], P[(o + nc - 1) * 3]); bx1 = Math.max(bx1, P[o * 3], P[(o + nc - 1) * 3]);
       if (j % 16 === 15) yield;
     }
+    g.userData.box[sd].min.set(bx0, by0, -len); g.userData.box[sd].max.set(bx1, by1, 0); lo = Math.min(lo, by0); hi = Math.max(hi, by1);
   }
   const w = cols[nc - 1] + 20, c = g.boundingSphere;
   c.center.set(R[(rows >> 1) + 1].rx, (lo + hi) / 2, -len / 2); c.radius = Math.hypot(w, (hi - lo) / 2, len / 2) + 30;
   dirty(g);
 }
 
+const REC = 23, GRASSY = new Set(['grass', 'dry', 'fern', 'flower', 'reed', 'petals']);
+// instances ordered by distance along the road, so passes can draw just a prefix
+function sorted(a) {
+  const n = a.length / REC, ix = Array.from({ length: n }, (_, i) => i).sort((p, q) => a[q * REC + 14] - a[p * REC + 14]), out = new Float32Array(a.length);
+  ix.forEach((k, i) => { for (let e = 0; e < REC; e++) out[i * REC + e] = a[k * REC + e]; });
+  return out;
+}
+
 export class Chunk {
-  constructor(M, mobile) {
-    this.mobile = mobile; this.cols = mobile ? COLS_M : COLS; this.rows = mobile ? 32 : 48;
+  constructor(M, T) {
+    this.T = T; this.cols = COLS[T.detail]; this.rows = ROWS[T.detail];
     this.group = new THREE.Group(); this.group.visible = false;
     this.road = new THREE.Mesh(roadGeo(), M.road); this.road.receiveShadow = true;
-    this.terrain = new THREE.Mesh(terrainGeo(this.rows, NC(mobile)), M.terrain); this.terrain.receiveShadow = true;
-    this.extra = new THREE.Mesh(new THREE.BufferGeometry(), M.solid); this.extra.castShadow = this.extra.receiveShadow = true; this.extra.visible = false;
+    this.terrain = new THREE.Mesh(terrainGeo(this.rows, this.cols.length), M.terrain); this.terrain.receiveShadow = true;
+    this.extra = new THREE.Mesh(new THREE.BufferGeometry(), M.solid); this.extra.castShadow = T.cast; this.extra.receiveShadow = true; this.extra.visible = false;
     this.group.add(this.road, this.terrain, this.extra);
     this.H = new Float32Array((this.rows + 3) * 2 * this.cols.length); this.R = [];
     this.inst = {}; this.idx = null; this.ready = false;
@@ -105,12 +123,12 @@ export class Chunk {
     yield* this.scatter();
     this.city(); yield;
     this.furniture(); yield;
-    for (const k in this.inst) this.inst[k] = new Float32Array(this.inst[k]);
+    for (const k in this.inst) this.inst[k] = sorted(this.inst[k]);
     this.ready = true; this.group.visible = true;
   }
 
   buildRoad() {
-    const g = this.road.geometry, P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, A = g.attributes.aRoad.array, B = g.attributes.aRoad2.array;
+    const g = this.road.geometry, P = g.attributes.position.array, N = g.attributes.normal.array, C = g.attributes.color.array, A = g.attributes.aRoad.array, B = g.attributes.aRoad2.array, D = g.attributes.aDir.array;
     let k = 0, lo = 1e9, hi = -1e9; const ca = [0, 0, 0];
     const solid = hash(this.idx >> 1, 5) < 0.45 ? 1 : 0;
     for (let j = 0; j <= ROAD_ROWS; j++) {
@@ -126,7 +144,7 @@ export class Chunk {
         P[k * 3] = x + lat[i]; P[k * 3 + 1] = y - (sk ? 1.5 : i === 1 || i === 5 ? 0.03 : 0); P[k * 3 + 2] = -sl;
         N[k * 3] = sk ? Math.sign(lat[i]) * 0.9 : 0; N[k * 3 + 1] = sk ? 0.4 : inv; N[k * 3 + 2] = sk ? 0 : dy * inv;
         const nk = i < 2 || i > 4 ? nat : 0; for (let e = 0; e < 3; e++) C[k * 3 + e] = lerp(ca[e], _o[e], nk);
-        A[k * 4] = lat[i]; A[k * 4 + 1] = sl; A[k * 4 + 2] = h; A[k * 4 + 3] = solid;
+        D[k] = road.dx(s); A[k * 4] = lat[i]; A[k * 4 + 1] = sl; A[k * 4 + 2] = h; A[k * 4 + 3] = solid;
         B[k * 4] = tun ? 1 : lamp; B[k * 4 + 1] = shade; B[k * 4 + 2] = yel; B[k * 4 + 3] = sn;
       }
       lo = Math.min(lo, y); hi = Math.max(hi, y); if (j === ROAD_ROWS / 2) g.boundingSphere.center.set(x, y, -L / 2);
@@ -135,7 +153,7 @@ export class Chunk {
   }
 
   *scatter() {
-    const r = rng(this.idx * 7 + 13), dens = this.mobile ? 0.6 : 1; let work = 0;
+    const r = rng(this.idx * 7 + 13), T = this.T; let work = 0;
     const mid = this.R[(this.rows >> 1) + 1];
     for (const which of [0, 1]) {
       const B = which ? mid.b : mid.a; if (which && this.R[this.rows + 1].t <= 0) break;
@@ -145,12 +163,12 @@ export class Chunk {
         const tint = rgb(o.tint || '#ffffff');
         if (o.over) { if (r() < n * (which ? mid.t : 1 - mid.t)) { const sl = 40 + r() * 100, s = this.s0 + sl; this.put(type, sl, road.x(s), road.y(s), -Math.atan(road.dx(s)), (road.halfWidth(s) + 2.8) / 9, 1, 1); } continue; }
         for (const side of o.side ? [o.side] : [-1, 1]) {
-          const cnt = n < 4 ? (r() < n % 1 ? 1 : 0) + Math.floor(n) : Math.round(n * dens);
+          const dens = GRASSY.has(type) ? T.grass : T.dens, cnt = n < 6 ? (r() < n % 1 ? 1 : 0) + Math.floor(n) : Math.round(n * dens);
           for (let i = 0; i < cnt; i++) {
             const sl = o.grid ? (i + 0.5) / cnt * L : r() * L, d = d0 + (d1 - d0) * Math.pow(r(), pw), y = this.ground(sl, side, d), R = this.row, z = which ? R.zb : R.za, rq = r();
             if (++work % 400 === 0) yield;
             if (!z || (which ? rq > R.t : rq < R.t)) continue;
-            if (y < R.waterY + (type === 'rock' ? -1 : 0.9)) continue;
+            if (y < R.waterY + (type.startsWith('rock') ? -1 : 0.9)) continue;
             if (o.city && (o.city > 0 ? z.city < 0.95 : z.city > 0.05)) continue;
             if (o.br && z.br > 0.02) continue;
             if (o.riv === 0 && side > 0 && z.riv > 0) continue;
@@ -159,17 +177,21 @@ export class Chunk {
             if (z.vr !== undefined && d < (this.idx < 5 ? 75 : 13) && d > 3 && (side > 0 ? z.vr : 1 - z.vr) > 0.5 && OPEN.has(type) && (this.idx < 5 || r() < 0.86)) continue; // keep the drop open
             if (o.seine && z.seine < 0.9) continue;
             if (o.oasis && hash(this.idx >> 2, 9) < 0.6) continue;
-            if ((type === 'rock' || type === 'boulder') && this.slopeY < 0.55) continue;
+            if ((type === 'rock' || type === 'rock2' || type === 'boulder') && this.slopeY < 0.55) continue;
             if (o.slope && this.slopeY < o.slope) continue;
+            if (o.steep && this.slopeY > o.steep) continue;
+            if (o.low && y > R.waterY + o.low) continue;
             const k = sc[0] + (sc[1] - sc[0]) * r() * r(), v = 0.78 + r() * 0.44, w = (r() - 0.5) * 0.14;
             let c = [tint[0] * v * (1 + w), tint[1] * v, tint[2] * v * (1 - w)], ex = null, rot = r() * 6.283, sy = k * (0.85 + r() * 0.3);
             if (type === 'parasol') c = rgb(['#d8342c', '#f2c230', '#2a78c0', '#2f9e5b', '#f07a2a'][(r() * 5) | 0]);
             if (type === 'neon') { const t = 'neon' + ((r() * 8) | 0); ex = SIGN[t]; rot = 0; sy = k; c = null; }
             if (['cabin', 'chalet', 'minka', 'mudhouse'].includes(type)) { rot = side * (0.2 + r() * 0.5) + (r() < 0.5 ? Math.PI / 2 : 0); c = null; sy = k; }
+            if (type === 'creeper') rot = -side * (Math.PI / 2) + (r() - 0.5) * 0.5;
             if (type === 'bench') { rot = side > 0 ? Math.PI : 0; c = null; }
             if (type === 'snowbank') rot = (r() - 0.5) * 0.3;
-            const sink = type === 'rock' || type === 'boulder' ? 0.25 * k : type === 'jungle' || type === 'conifer' || type === 'snowfir' ? 0.25 : 0;
-            this.put(type, sl, this.xAt(sl, side * (R.half + d)), y - sink, rot, k, sy, k, c, ex);
+            const sink = type.startsWith('rock') || type === 'boulder' ? 0.25 * k : type === 'jungle' || type === 'conifer' || type === 'snowfir' ? 0.25 : 0;
+            const dd = Math.max(d, 2.05 + (GIRTH[type] || 0) * k), yy = dd > d ? this.ground(sl, side, dd) : y; // nothing may lean into the verge the rider can reach
+            this.put(type, sl, this.xAt(sl, side * (R.half + dd)), yy - sink, rot, k, sy, k, c, ex);
           }
         }
       }
@@ -282,10 +304,10 @@ export class Chunk {
 
 // ---- far terrain: coarse 2304 m tiles reaching +/- 5.4 km, drawn only where near chunks are absent ----
 export const FL = 2304;
-const FCOLS = [-6, 60, 150, 260, 390, 540, 680, 800, 960, 1150, 1380, 1650, 1980, 2380, 2850, 3400, 4050, 4700, 5400];
+const FCOLS = [-6, 60, 150, 260, 390, 540, 680, 780, 880, 990, 1110, 1240, 1380, 1530, 1690, 1860, 2050, 2260, 2500, 2780, 3100, 3500, 4050, 4700, 5400];
 export class FarTile {
-  constructor(M, mobile) {
-    this.rows = mobile ? 28 : 36; this.mesh = new THREE.Mesh(terrainGeo(this.rows, FCOLS.length), M.far); this.mesh.visible = false;
+  constructor(M, T) {
+    this.rows = [20, 28, 36][T.detail]; this.mesh = new THREE.Mesh(terrainGeo(this.rows, FCOLS.length), M.far); this.mesh.visible = false;
     this.H = new Float32Array((this.rows + 3) * 2 * FCOLS.length); this.R = []; this.idx = null; this.ready = false;
   }
   *build(idx) { this.idx = idx; this.s0 = idx * FL; this.ready = false; this.mesh.visible = false; yield* fillTerrain(this.mesh.geometry, this.s0, FL, this.rows, FCOLS, this.H, this.R, true); this.ready = true; this.mesh.visible = true; }

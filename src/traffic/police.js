@@ -3,34 +3,47 @@ const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const FIRST = 95; // seconds of actual riding before the first chase
 
+const ESCAPE = 92; // m/s, about 330 km/h: hold more than this and the police car cannot follow
+
 export function createPolice(ctx, sim, models) {
   const { road, route, state, events } = ctx;
   const [A, B] = sim.cops, m = models.police;
-  const P = { on: false, phase: '', t: 0, phaseT: 0, slowT: 0, cool: 0, rides: 0, chases: 0, wait: FIRST, side: -1, leaveMode: 'drop', lost: 0 };
+  const P = { on: false, phase: '', t: 0, phaseT: 0, slowT: 0, cool: 0, rides: 0, chases: 0, wait: FIRST, side: -1, leaveMode: 'drop', lost: 0, mode: state.options?.policia || 'auto' };
 
   function setup(c, rel, lat) {
-    c.active = true; c.type = 'police'; c.dir = 1; c.lane = 0; c.s = c.prevS = state.s + rel; c.lat = c.prevLat = c.latT = lat; c.latV = 0;
+    c.active = true; c.vis = 0; c.fade = 1; c.type = 'police'; c.dir = 1; c.lane = 0; c.s = c.prevS = state.s + rel; c.lat = c.prevLat = c.latT = lat; c.latV = 0;
     c.v = Math.max(32, state.speed + 8); c.halfL = m.L / 2; c.halfW = m.W / 2; c.H = m.H; c.brake = c.ind = c.lean = 0; c.near = false; c.lights = 1;
     c.paint[0] = c.paint[1] = c.paint[2] = 0.86; c.stuck = 0;
   }
   const phase = (p) => { P.phase = p; P.phaseT = 0; };
 
-  function start() {
+  // panel option: 'auto' | 'desligada' | 'perseguicao'
+  function setMode(v) {
+    if (v === P.mode) return;
+    P.mode = v;
+    if (v === 'desligada') { if (P.on) stop(undefined, true); }
+    else if (v === 'perseguicao') { P.wait = 0; if (P.phase === 'leave') phase('pressure'); }
+    else if (!P.on) stop();
+  }
+
+  function start(back = 125) {
     P.on = true; P.t = 0; P.slowT = 0; P.cool = 0; P.lost = 0; P.chases++;
     phase('approach');
     const h = road.halfWidth(state.s - 150);
-    for (const c of sim.cars) if (c.active && c.s < state.s - 100) c.active = false; // clear tarmac for the arrival
-    setup(A, -125, h * 0.45);
-    if (route.at(state.s).stage.police >= 0.6 && P.chases > 1) setup(B, -148, -h * 0.05);
+    for (const c of sim.cars) if (c.active && c.s < state.s - 45) c.fade = -1; // clear tarmac for the arrival
+    setup(A, -back, h * 0.45);
+    if ((route.at(state.s).stage.police >= 0.6 || P.mode === 'perseguicao') && P.chases > 1) setup(B, -back - 23, -h * 0.05);
     ctx.police.active = true;
     events.emit('siren', { on: true });
   }
 
-  function stop(wait) {
+  function stop(wait, dissolve = false) {
     if (P.on) events.emit('siren', { on: false });
-    P.on = false; A.active = B.active = false;
+    P.on = false;
+    for (const c of sim.cops) if (dissolve) c.fade = -1; else c.active = false;
     const f = route.at(state.s).stage.police;
     P.wait = wait ?? lerp(330, 85, Math.sqrt(f)) * (0.75 + Math.random() * 0.5);
+    if (P.mode === 'perseguicao') P.wait = 5 + Math.random() * 6;
     ctx.police.active = false; ctx.police.distance = 999;
   }
 
@@ -65,7 +78,7 @@ export function createPolice(ctx, sim, models) {
     const t = P.t + i * 2.1;
     wish = x + Math.sin(t * 0.9) * 1.7 + Math.sin(t * 0.37 + 1) * 0.9; // weave in the mirrors
     if (P.phase === 'approach') cap = Math.max(52, v + 17);
-    else if (P.phase === 'pressure') cap = P.phaseT < 15 ? Math.max(48, v + 9) : 71; // sustained speed beats him after that
+    else if (P.phase === 'pressure') cap = P.phaseT < 15 ? Math.max(48, v + 9) : ESCAPE; // sustained speed beats him after that
     else if (P.phase === 'beside') {
       cap = v + 9;
       if (i === 0) {
@@ -80,7 +93,7 @@ export function createPolice(ctx, sim, models) {
       else { cap = 44; const sd = x > 0 ? -1 : 1; wish = Math.abs(rel) < 20 ? x + sd * 2.9 : half * 0.5; wantRel = sideGap > hitW + 0.5 || rel > 0 ? 500 : -beside - 3; }
     }
     let target = clamp(v + clamp((wantRel - rel) * 0.42, -14, 17), 0, cap);
-    let acc = clamp((target - c.v) * 1.6, -13, c.v > 55 ? 7 : 10.5);
+    let acc = clamp((target - c.v) * 1.6, -13, c.v > 60 ? 10 : 14);
     // never rams a rider who lifts off: hard stop behind him when in the same corridor
     const gap = -rel - beside + 0.9;
     if (rel < 0 && gap > -1.5 && sideGap < hitW + 0.35) {
@@ -96,7 +109,7 @@ export function createPolice(ctx, sim, models) {
     c.v = Math.max(0, c.v + acc * dt);
     c.s += c.v * dt;
     // keep the door shut on accidental contact while overlapping in s
-    if (Math.abs(rel) < beside + 1) { const sg = Math.sign(c.lat - x) || P.side; if (sideGap > hitW * 0.9 && (wish - x) * sg < hitW + 0.35) wish = x + sg * (hitW + 0.35); }
+    if (Math.abs(rel) < beside + 1) { const sg = Math.sign(c.lat - x) || P.side; const to = x + v * Math.sin(state.heading || 0) * 0.45, room = P.phase === 'beside' && i === 0 ? 0.42 : 0.8; if (sideGap > hitW * 0.9 && (wish - to) * sg < hitW + room) wish = to + sg * (hitW + room); } // and gives way when he drifts over
     c.latT = thread(c, wish, half);
     if (Math.abs(rel) < beside + 0.5 && (c.latT - x) * Math.sign(c.lat - x) < hitW) c.latT = c.lat; // boxed in: hold the line
     const lim = 5.5, vT = clamp((c.latT - c.lat) * 2.2, -lim, lim) * Math.min(1, c.v / 10);
@@ -109,28 +122,30 @@ export function createPolice(ctx, sim, models) {
   }
 
   function step(dt) {
-    const riding = state.phase === 'riding';
+    const riding = state.phase === 'riding', hunt = P.mode === 'perseguicao';
     if (riding) P.rides += dt;
+    for (const c of sim.cops) if (c.active && c.fade < 0) { c.prevS = c.s; c.prevLat = c.lat; c.s += c.v * dt; }
+    if (!P.on && P.mode === 'desligada') return;
     if (!P.on) {
-      if (riding && state.speed > 22) P.wait -= dt;
-      if (P.wait <= 0 && riding && state.speed > 24 && state.phaseT > 14) start();
+      if (riding && state.speed > (hunt ? 10 : 22)) P.wait -= dt;
+      if (P.wait <= 0 && riding && state.speed > (hunt ? 12 : 24) && state.phaseT > (hunt ? 3 : 14)) start(hunt ? 70 : 125);
       else return;
     }
     P.t += dt; P.phaseT += dt; P.cool -= dt;
-    P.slowT = state.speed < 38 ? P.slowT + dt : 0;
+    P.slowT = state.speed < 42 ? P.slowT + dt : 0;
     let best = 1e9, n = 0;
     for (let i = 0; i < 2; i++) { const c = sim.cops[i]; if (!c.active) continue; drive(c, i, dt); const d = state.s - c.s; if (Math.abs(d) < Math.abs(best)) best = d; n++; }
     const d = state.s - A.s;
     if (P.phase === 'approach' && (d < 26 || P.t > 30)) phase('pressure');
     else if (P.phase === 'pressure') {
       if (P.slowT > 1.8 && P.cool <= 0 && state.speed > 4 && d < 40) { P.side = state.x > 0 ? -1 : 1; phase('beside'); }
-      else if (P.t > 80) { P.leaveMode = state.speed > 20 ? 'drop' : 'pass'; phase('leave'); }
-    } else if (P.phase === 'beside' && (P.phaseT > 11 || state.speed > 47)) { P.cool = 9; phase('pressure'); }
+      else if (P.t > 80 && !hunt) { P.leaveMode = state.speed > 20 ? 'drop' : 'pass'; phase('leave'); }
+    } else if (P.phase === 'beside' && (P.phaseT > 11 || state.speed > 52)) { P.cool = 9; phase('pressure'); }
     else if (P.phase === 'leave' && P.phaseT > 22) { P.leaveMode = P.leaveMode === 'drop' && state.speed < 20 ? 'pass' : 'drop'; P.phaseT = 0; }
     if (B.active && Math.abs(state.s - B.s) > 280) B.active = false;
     if (P.phase !== 'approach' && Math.abs(d) > 230) { stop(); return; }
     ctx.police.distance = n ? best : 999;
   }
 
-  return { P, start, stop, step, respawn() { stop(P.chases ? Math.max(45, P.wait) : Math.max(22, FIRST - P.rides)); } };
+  return { P, start, stop, step, setMode, respawn() { stop(P.chases ? Math.max(45, P.wait) : Math.max(22, FIRST - P.rides)); } };
 }

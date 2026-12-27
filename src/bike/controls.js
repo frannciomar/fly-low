@@ -3,8 +3,9 @@
 import * as THREE from 'three';
 import { V, lerp, smooth, grid, sweep, lathe, blob, Batch } from './geo.js';
 import { GUN, GOLD } from './chassis.js';
+import { SLOT } from './themes.js';
 
-const GLOVE = 0x1c1d20, GLOVE2 = 0x2a2c30, ACC = 0xb01016, PAD = 0x101114;
+const GLOVE = { slot: SLOT.hand }, GLOVE2 = { slot: SLOT.cuff }, ACC = { slot: SLOT.glove }, PAD = { slot: SLOT.pads };
 const X90 = [0, Math.PI / 2, 0]; // lathe axis (+Z) -> +X
 
 export function buildControls(b, right) {
@@ -19,7 +20,7 @@ export function buildControls(b, right) {
   };
   const T = -0.95; // facing up-back
   if (right) {
-    btn(-0.0905, 0.0205, 0.0125, 0.0062, 0.0055, 0xc01212, T);
+    btn(-0.0905, 0.0205, 0.0125, 0.0062, 0.0055, ACC, T);
     btn(-0.0905, 0.010, 0.0232, 0.0055, 0.0038, 0x3a3d43, -0.35);
     btn(-0.0905, -0.003, 0.0245, 0.0055, 0.0038, 0x202227, 0);
     btn(-0.0745, 0.012, 0.0222, 0.0032, 0.0045, 0xd8d8d4, -0.45);
@@ -27,7 +28,7 @@ export function buildControls(b, right) {
     btn(-0.0905, 0.0205, 0.0125, 0.0066, 0.0048, 0x3a3d43, T);
     btn(-0.0905, 0.0095, 0.0232, 0.0062, 0.0036, 0xd98a10, -0.35);
     btn(-0.0905, -0.0035, 0.0245, 0.0058, 0.0045, 0x24262b, 0);
-    btn(-0.0745, 0.012, 0.0222, 0.0032, 0.0045, 0x2b63c9, -0.45);
+    btn(-0.0745, 0.012, 0.0222, 0.0032, 0.0045, { slot: SLOT.fork }, -0.45);
   }
   // radial master cylinder / clutch perch
   b.add('metal', sweep([[-0.116, 0, 0], [-0.105, 0, 0]], { r: 0.0165, side: V(0, 1, 0), seg: 2, rad: 24, cap: 'flat' }), null, 0x1b1c1f);
@@ -35,15 +36,15 @@ export function buildControls(b, right) {
   if (right) {
     b.add('metal', sweep([[-0.104, 0.002, -0.048], [-0.132, 0.001, -0.040]], { r: [0.0095, 0.0095], side: V(0, 1, 0), seg: 4, rad: 20, cap: 'flat' }), null, 0x2c2e33);
     b.add('metal', sweep([[-0.132, 0.001, -0.040], [-0.140, 0.001, -0.0375]], { r: 0.0062, side: V(0, 1, 0), seg: 2, rad: 6, cap: 'flat' }), null, GOLD);
-    // reservoir: smoked cup, fluid line, ribbed lid
-    const p = [-0.119, 0.003, -0.058];
-    b.add('metal', sweep([[-0.112, 0.004, -0.03], [-0.117, 0.006, -0.05], [-0.119, 0.008, -0.06]], { r: 0.0035, side: V(1, 0, 0), seg: 8, rad: 8 }), null, GUN);
-    b.add('satin', lathe([[0, -0.014], [0.011, -0.014], [0.0135, -0.012], [0.0142, 0.0], [0.0142, 0.002]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0x6a5224);
-    b.add('satin', lathe([[0.0142, 0.001], [0.0146, 0.012]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0x4b4a45);
+    // tall milky reservoir standing beside the instruments
+    const p = [-0.110, 0.066, -0.052]; b.tag = 'reservoir';
+    b.add('metal', sweep([[-0.112, 0.004, -0.03], [-0.114, 0.022, -0.042], [-0.110, 0.05, -0.052]], { r: 0.0045, side: V(1, 0, 0), seg: 8, rad: 8 }), null, GUN);
+    b.add('satin', lathe([[0, -0.021], [0.013, -0.021], [0.0165, -0.018], [0.0185, 0.0], [0.0185, 0.004]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0xa88a4c);
+    b.add('satin', lathe([[0.0185, 0.003], [0.019, 0.014]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0xc9c4b4);
     b.add('metal', grid((u, v, o) => {
-      const a = u * Math.PI * 2, k = [[0.0163, 0], [0.0166, 0.0065], [0.0155, 0.008], [0.011, 0.0082], [0.0103, 0.0072], [0, 0.0072]][Math.round(v * 5)];
+      const a = u * Math.PI * 2, k = [[0.0215, 0], [0.0218, 0.0085], [0.0204, 0.0105], [0.0145, 0.0108], [0.0137, 0.0096], [0, 0.0096]][Math.round(v * 5)];
       const r = k[0] * (1 + (k[0] > 0.016 ? 0.035 * Math.sign(Math.sin(a * 16)) : 0)); o.set(Math.cos(a) * r, Math.sin(a) * r, k[1]);
-    }, 64, 5, { wrap: true }), { p: [p[0], p[1] + 0.012, p[2]], r: [-Math.PI / 2, 0, 0] }, 0x24262a);
+    }, 64, 5, { wrap: true }), { p: [p[0], p[1] + 0.013, p[2]], r: [-Math.PI / 2, 0, 0] }, 0x24262a); b.tag = null;
   } else {
     b.add('metal', lathe([[0.0085, -0.006], [0.0085, 0.006], [0.007, 0.0075], [0.004, 0.0075]], 20), { p: [-0.122, 0.004, -0.03], r: X90 }, GOLD);
   }
@@ -158,13 +159,17 @@ export function buildHand(b) {
   };
   ringAt(0.26, 0.017, 0.0018, 'satin', 0x101114); ringAt(0.93, 0.004, 0.002, 'satin', ACC);
   b.add('satin', blob(0.010, 0.004, 0.0065, { n: 5, m: 5 }), { p: [0.008, 0.0345, 0.111], r: [0.2, 0.3, 0] }, ACC);
-  // jacket sleeve with folds and a forearm armour panel
+}
+
+export const WRIST = [0.020, 0.001, 0.138], ELBOW = [0.17, -0.075, 0.39];
+/** Forearm, separate from the hand so it can follow the rider's elbow. */
+export function buildArm(b) {
   const arm = [[0.020, 0.001, 0.138], [0.045, -0.007, 0.185], [0.080, -0.022, 0.245], [0.122, -0.044, 0.315], [0.17, -0.075, 0.39]];
   const ar = (t) => [lerp(0.0385, 0.060, t), lerp(0.0325, 0.054, t)];
   b.add('textile', sweep(arm, {
     r: ar, side: V(1, 0, 0), seg: 38, rad: 28, n: 2.2, cap: false,
     disp: (t, phi) => 0.0034 * Math.sin(t * 34 + Math.sin(phi * 2 + t * 5) * 1.5) * Math.exp(-t * 2.2) + 0.0022 * Math.sin(phi * 3 + t * 13) * t - 0.004 * Math.exp(-t * 60),
-  }), null, 0x24262a);
+  }), null, { slot: SLOT.sleeve });
   const ac = new THREE.CatmullRomCurve3(arm.map((q) => V(...q)));
   const panel = (t0, t1, a0, a1, h, key, col) => b.add(key, grid((u, v, o) => {
     const t = lerp(t0, t1, v), T = ac.getTangent(t), X = V(1, 0, 0).addScaledVector(T, -T.x).normalize(), U = T.clone().cross(X);
@@ -172,8 +177,7 @@ export function buildHand(b) {
     const g = lerp(a0, a1, u), [ra, rb] = ar(t), k = h * e + 0.0012;
     ac.getPoint(t, o).addScaledVector(X, Math.sin(g) * (ra + k)).addScaledVector(U, Math.cos(g) * (rb + k));
   }, 10, 16, { flip: true }), null, col);
-  panel(0.2, 0.85, -0.55, 0.55, 0.0065, 'satin', 0x17181b);
+  panel(0.2, 0.85, -0.55, 0.55, 0.0065, 'satin', PAD);
   panel(0.1, 1, 0.72, 0.92, 0.0022, 'textile', ACC);
   panel(0.1, 1, -0.92, -0.72, 0.0022, 'textile', ACC);
-  ringAt(1.0, 0.012, -0.0005, 'textile', 0x101113);
 }

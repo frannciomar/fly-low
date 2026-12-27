@@ -9,11 +9,11 @@ export const smooth = (a, b, x) => { const t = clamp((x - a) / (b - a)); return 
 const lum = (c) => c[0] * 0.2126 + c[1] * 0.7152 + c[2] * 0.0722;
 
 // The route always runs towards -Z; sunrise and sunset happen just right of the road ahead.
-export function sunAngles(clock) {
+export function sunAngles(clock, height = 1) {
   const h = ((clock % 24) + 24) % 24;
   if (h >= 6 && h <= 18.5) {
     const k = Math.sin((Math.PI * (h - 6)) / 12.5);
-    return [62 * k * D2R, (9 + 80 * k) * D2R];
+    return [62 * height * k * D2R, (9 + 80 * k) * D2R];
   }
   const k = ((h < 6 ? h + 24 : h) - 18.5) / 11.5;
   return [-45 * Math.sin(Math.PI * k) * D2R, 9 * D2R];
@@ -54,20 +54,20 @@ export function createLight() {
     if (baking === null) {
       if (Math.abs(elev - baked) < 0.0004) return false;
       baking = elev; row = 0;
-      if (Math.abs(elev - baked) > 0.03) force = true;
     }
-    const n = force ? LUT_H : 6;
+    const n = force ? LUT_H : Math.abs(elev - baked) > 0.02 ? 12 : 6;
     for (let i = 0; i < n && row < LUT_H; i++) sc.row(row++, baking);
     if (row < LUT_H) return false;
     commit();
     return true;
   }
 
-  function update(clock, w, city, cloudShadow, flash) {
-    const sun = sunAngles(clock), elev = sun[0], deg = elev / D2R;
+  // season: { height, tint }; jump: rebuild the sky at once (teleports only, never while time sweeps)
+  function update(clock, w, city, cloudShadow, flash, season, jump) {
+    const sun = sunAngles(clock, season.height), elev = sun[0], deg = elev / D2R;
     L.sunElev = elev;
     direction(sun, L.sunDir); direction(moonAngles(clock), L.moonDir);
-    const fresh = bake(elev, false);
+    const fresh = bake(elev, jump || baked === 99);
 
     transmittance(0.3, Math.sin(elev), T);
     transmittance(3.5, Math.sin(elev), T2);
@@ -83,9 +83,9 @@ export function createLight() {
 
     const night = smooth(-2.5, -9, deg);
     L.night = smooth(0.5, -7, deg);
-    const cover = w.cloud, oc = smooth(0.45, 0.95, cover);
+    const cover = w.cloud, oc = smooth(0.45, 0.95, cover), storm = w.storm || 0;
     L.stars = smooth(-5, -11, deg) * (1 - 0.7 * oc);
-    L.dark = clamp(oc * 0.55 + w.rain * 0.5);
+    L.dark = clamp(oc * 0.55 + w.rain * 0.5 + storm * 0.6);
 
     // moonlight and airglow, generous so that night stays playable
     const moonK = night * (1 - 0.75 * oc);
@@ -98,7 +98,7 @@ export function createLight() {
     // cap by the strongest channel, keeping the hue
     const g1 = Math.min(gain, 6 / Math.max(T[0], 1e-9)), g2 = Math.min(gain, 5 / Math.max(T2[0], 1e-9)), g3 = Math.min(gain, 5 / Math.max(T3[0], 1e-9));
     for (let i = 0; i < 3; i++) {
-      const sunIrr = T[i] * g1;
+      const sunIrr = T[i] * g1 * season.tint[i];
       eS[i] = LUTS.eSky[i] * gain;
       L.sunCol[i] = sunIrr;
       L.cloudSun[i] = T2[i] * g2 + mc[i] * 0.55 * smooth(-6, -9, deg);
@@ -106,7 +106,7 @@ export function createLight() {
       L.lightCol[i] = sunIrr * smooth(-0.8, 1.2, deg) * block * cloudShadow;
       eTot += (eS[i] + sunIrr * direct) * [0.2126, 0.7152, 0.0722][i];
     }
-    const grey = eTot * 0.4; // light left under a closed cloud deck
+    const grey = eTot * 0.4 * (1 + storm * (0.3 - 0.85 * smooth(6, 30, deg))); // light left under a closed deck: a noon storm turns dark, at dawn the eye opens up
     const greyC = [0.93, 1.0, 1.1];
     L.isMoon = deg < -5.5;
     L.lightDir = L.isMoon ? L.moonDir : L.sunDir;
@@ -118,7 +118,7 @@ export function createLight() {
     for (let i = 0; i < 3; i++) {
       L.nightCol[i] = nc[i] * night;
       const amb = eS[i] * tw + grey * greyC[i] * oc + Math.PI * nc[i] * 2.0 * night + cg[i] * 0.3 * glowCity;
-      L.hemiSky[i] = amb * lift + flash * 2.5;
+      L.hemiSky[i] = amb * lift;
       L.cloudAmb[i] = (amb / Math.PI) * 0.95 + cg[i] * 0.11 * glowCity * (0.4 + 0.6 * oc);
       const down = amb + L.lightCol[i] * Math.max(L.lightDir[1], 0);
       const alb = [0.19, 0.165, 0.13][i];
@@ -131,8 +131,14 @@ export function createLight() {
       L.glow[i] = Math.min(LUTS.glow[i] * gain, 4) * tw * (0.9 - 0.5 * oc);
     }
     L.ambient = lum(L.hemiSky);
-    L.haze = 0.00019 + 0.00008 * cover + 0.0009 * w.rain + 0.0013 * w.snow + 0.0002 * w.fog;
-    L.mist = 0.0026 * w.fog + 0.0003 * w.rain;
+    // lightning lights the air as well as the ground
+    if (flash > 0.001) for (let i = 0; i < 3; i++) {
+      const f = flash * [0.74, 0.86, 1.1][i];
+      L.hemiSky[i] += f * 3.2; L.hemiGround[i] += f * 0.8;
+      L.toward[i] += f * 0.42; L.side[i] += f * 0.42; L.anti[i] += f * 0.42;
+    }
+    L.haze = 0.00019 + 0.00008 * cover + 0.0009 * w.rain + 0.0013 * w.snow + 0.0002 * w.fog + 0.0006 * storm;
+    L.mist = 0.0026 * w.fog + 0.010 * w.fog ** 5 + 0.0005 * w.rain;
     return fresh;
   }
 

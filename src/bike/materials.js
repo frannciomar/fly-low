@@ -1,5 +1,6 @@
 // PBR materials with textures synthesised in memory (no canvas needed).
 import * as THREE from 'three';
+import { slotted } from './themes.js';
 
 const fract = (x) => x - Math.floor(x);
 const hash = (x, y) => fract(Math.sin(x * 127.1 + y * 311.7) * 43758.5453);
@@ -44,8 +45,8 @@ function normalTex(size, height, metres, k) {
 }
 
 export function createMaterials() {
-  const P = (o) => new THREE.MeshPhysicalMaterial({ vertexColors: true, ...o });
-  const S = (o) => new THREE.MeshStandardMaterial({ vertexColors: true, ...o });
+  const P = (o) => slotted(new THREE.MeshPhysicalMaterial({ vertexColors: true, ...o }));
+  const S = (o) => slotted(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }));
   const nv = (x) => new THREE.Vector2(x, x);
 
   const leather = normalTex(256, (u, v) => Math.min(1, cells(u * 26, v * 26, 26) * 3) * 0.7 + noise(u * 8, v * 8, 8) * 0.9, 0.05, 2.2);
@@ -69,10 +70,11 @@ export function createMaterials() {
   const carbonN = normalTex(128, (u, v) => { const t = tow(u, v); return Math.sin(t.c * Math.PI) * 0.8; }, 0.019, 1.2);
 
   return {
-    paint: P({ color: 0xffffff, metalness: 0.55, roughness: 0.36, normalMap: flake, normalScale: nv(0.5), clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 }),
+    paint: P({ color: 0xffffff, metalness: 0.45, roughness: 0.26, normalMap: flake, normalScale: nv(0.25), clearcoat: 1, clearcoatRoughness: 0.03, envMapIntensity: 1.35 }),
     carbon: P({ color: 0xffffff, map: carbonMap, normalMap: carbonN, normalScale: nv(0.35), metalness: 0.2, roughness: 0.42, clearcoat: 1, clearcoatRoughness: 0.06 }),
     satin: S({ color: 0xffffff, roughness: 0.62, metalness: 0, normalMap: grain, normalScale: nv(0.35) }),
     metal: S({ color: 0xffffff, roughness: 0.52, metalness: 0.95, roughnessMap: brushedR, envMapIntensity: 1.2 }),
+    chrome: S({ color: 0xffffff, roughness: 0.1, metalness: 1, envMapIntensity: 1.5 }),
     rubber: S({ color: 0xffffff, roughness: 0.88, metalness: 0, normalMap: knurl, normalScale: nv(0.9) }),
     glove: S({ color: 0xffffff, roughness: 0.55, metalness: 0, normalMap: leather, normalScale: nv(0.55) }),
     textile: S({ color: 0xffffff, roughness: 0.86, metalness: 0, normalMap: weave, normalScale: nv(0.7) }),

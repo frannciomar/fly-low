@@ -3,6 +3,11 @@ import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { TessellateModifier } from 'three/addons/modifiers/TessellateModifier.js';
 
+// Tessellation level for swept/turned parts (graphics quality).
+let detail = 1;
+export const setDetail = (d) => { detail = d; };
+const seg_ = (n, min) => Math.min(n, Math.max(min, Math.round(n * detail / 2) * 2));
+
 export const V = (x, y, z) => new THREE.Vector3(x, y, z);
 export const lerp = (a, b, t) => a + (b - a) * t;
 export const clamp = (x, a = 0, b = 1) => Math.max(a, Math.min(b, x));
@@ -68,6 +73,7 @@ export function grid(fn, nu, nv, { wrap = false, flip = false, toward = null } =
  * disp(t, phi, sideCos, upSin) adds metres along the radius. Ends are rounded unless cap is false.
  */
 export function sweep(points, { r, side = V(1, 0, 0), seg = 24, rad = 16, n = 2, cap = true, disp = null, tension = 0.5, closed = false }) {
+  if (detail < 1) { seg = seg_(seg, 6); rad = seg_(rad, 6); }
   const curve = new THREE.CatmullRomCurve3(points.map((q) => (q.isVector3 ? q : V(...q))), closed, 'catmullrom', tension);
   const radius = typeof r === 'function' ? r : () => (Array.isArray(r) ? r : [r, r]);
   const capN = cap === 'flat' ? 2 : cap ? 3 : 0, rows = seg + capN * 2, e = 2 / n;
@@ -90,6 +96,7 @@ export function sweep(points, { r, side = V(1, 0, 0), seg = 24, rad = 16, n = 2,
 
 /** Lathe profile [[radius, height], ...] around +Z; hard edges are split where the profile turns sharply. */
 export function lathe(profile, seg = 28, sharp = 0.6) {
+  if (detail < 1) seg = seg_(seg, 10);
   // orient outwards whichever way the profile was written
   let area = 0; const mz = profile.reduce((a, q) => a + q[1], 0) / profile.length;
   for (let i = 1; i < profile.length; i++) {
@@ -114,6 +121,7 @@ export function lathe(profile, seg = 28, sharp = 0.6) {
 
 /** Superellipsoid blob: rounded pads, armour, buttons. */
 export function blob(rx, ry, rz, { n = 2.6, m = 2.6, nu = 16, nv = 8, warp = null } = {}) {
+  if (detail < 1) { nu = seg_(nu, 8); nv = seg_(nv, 4); }
   return grid((u, v, o) => {
     const a = u * Math.PI * 2, b = (v - 0.5) * Math.PI;
     const cb = v === 0 || v === 1 ? 0 : Math.pow(Math.cos(b), 2 / m);
@@ -171,18 +179,43 @@ const white = new THREE.Color(1, 1, 1);
 function prep(g, m, color, uvScale) {
   g = g.clone();
   if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'slot', 'frag', 'fragV'].includes(k)) g.deleteAttribute(k);
   if (uvScale) { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * uvScale[0], u.getY(i) * uvScale[1]); }
   if (m) {
     g.applyMatrix4(m);
     if (m.determinant() < 0) { const q = g.index.array; for (let i = 0; i < q.length; i += 3) { const t = q[i]; q[i] = q[i + 1]; q[i + 1] = t; } }
   }
+  if (!g.attributes.frag) setFrag(g, [0, 0, 0], 0, [0, 0, 0], 0, true);
+  if (!g.attributes.slot) g.setAttribute('slot', new THREE.BufferAttribute(new Float32Array(g.attributes.position.count).fill(color?.slot || 0), 1)); // theme colour index
   if (!g.attributes.color) {
-    const c = color ? new THREE.Color(color) : white, n = g.attributes.position.count, a = new Float32Array(n * 3);
+    const c = color?.slot ? white : color ? new THREE.Color(color) : white, n = g.attributes.position.count, a = new Float32Array(n * 3);
     for (let i = 0; i < n; i++) c.toArray(a, i * 3);
     g.setAttribute('color', new THREE.BufferAttribute(a, 3));
   }
   return g;
+}
+
+/** Same trajectory for a whole geometry. rel < 0.01 and still = never moves. */
+export function setFrag(g, at, rel, vel, spin, fixed = false) {
+  const n = g.attributes.position.count, a = new Float32Array(n * 4), b = new Float32Array(n * 4);
+  for (let i = 0; i < n; i++) { a.set([...at, fixed ? 1 : 1 + rel], i * 4); b.set([...vel, spin], i * 4); }
+  g.setAttribute('frag', new THREE.BufferAttribute(a, 4)); g.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); return g;
+}
+/** Cuts a part into `cells` jagged pieces, each with its own pivot, release time and velocity. */
+function fracture(g, { cells, rel, vel, spin, pivot }, pivots) {
+  const p = g.attributes.position, ix = g.index.array, T = ix.length / 3, seeds = [], c = V(0, 0, 0), q = V(0, 0, 0), r = V(0, 0, 0);
+  const mid = (t, o) => { o.set(0, 0, 0); for (let k = 0; k < 3; k++) o.add(q.fromBufferAttribute(p, ix[t * 3 + k])); return o.divideScalar(3); };
+  for (let i = 0; i < cells; i++) seeds.push(mid(Math.floor(((i + 0.5) / cells * 0.93 + 0.07 * Math.abs(Math.sin(i * 7.7))) * (T - 1)), V(0, 0, 0)));
+  const map = new Map(), from = [], own = [], out = new Uint32Array(ix.length), sum = seeds.map(() => [V(0, 0, 0), 0]);
+  for (let t = 0; t < T; t++) {
+    mid(t & ~1, c); if ((t | 1) < T) c.lerp(mid(t | 1, r), 0.5); let best = 0, bd = 1e9; seeds.forEach((s, i) => { const d = s.distanceTo(c) * (1 + 0.04 * Math.sin((t >> 1) * 12.9 + i)); if (d < bd) { bd = d; best = i; } }); sum[best][0].add(c); sum[best][1]++;
+    for (let k = 0; k < 3; k++) { const v = ix[t * 3 + k], key = v * cells + best; let n = map.get(key); if (n === undefined) { n = from.length; from.push(v); own.push(best); map.set(key, n); } out[t * 3 + k] = n; }
+  }
+  const o = new THREE.BufferGeometry(); o.setIndex(new THREE.BufferAttribute(out, 1));
+  for (const [k, a] of Object.entries(g.attributes)) if (k !== 'frag' && k !== 'fragV') { const z = a.itemSize, d = new Float32Array(from.length * z); from.forEach((v, i) => { for (let j = 0; j < z; j++) d[i * z + j] = a.array[v * z + j]; }); o.setAttribute(k, new THREE.BufferAttribute(d, z)); }
+  const spec = sum.map(([m, n]) => { m.divideScalar(Math.max(1, n)); if (pivot) { m.copy(pivots[pivot] ||= m.clone()); } return [[m.x, m.y, m.z, 1 + rel()], [...vel(m), spin * (0.7 + 0.6 * Math.abs(Math.sin(m.x * 91)))]]; });
+  const a = new Float32Array(from.length * 4), b = new Float32Array(from.length * 4); own.forEach((s, i) => { a.set(spec[s][0], i * 4); b.set(spec[s][1], i * 4); });
+  o.setAttribute('frag', new THREE.BufferAttribute(a, 4)); o.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); return o;
 }
 
 /** Collects parts per material and emits one mesh per material. */
@@ -191,8 +224,13 @@ export class Batch {
   add(key, geo, t = null, color = null, uvScale = null) {
     let m = t ? (t.isMatrix4 ? t : mat4(t)) : null;
     if (this.root) m = m ? this.root.clone().multiply(m) : this.root;
-    (this.map.get(key) || this.map.set(key, []).get(key)).push(prep(geo, m, color, uvScale));
+    (this.map.get(key) || this.map.set(key, []).get(key)).push(this.loosen(key, prep(geo, m, color, uvScale)));
     return this;
+  }
+  loosen(key, g) { // break-up plan of the part, if any (see breakRules in wreck.js)
+    if (!this.rules) return g;
+    g.computeBoundingBox(); const s = g.boundingBox.getSize(V(0, 0, 0)).length(), spec = this.rules(key, s, g.boundingBox.getCenter(V(0, 0, 0)), this.tag);
+    return spec ? fracture(g, spec, this.pivots ||= {}) : g;
   }
   build(group, mats) {
     const out = [];
@@ -205,7 +243,7 @@ export class Batch {
 }
 
 /** Occupancy-grid ambient occlusion baked into vertex colours. `meshes` in camera space. */
-export function bakeAO(root, meshes) {
+export function bakeAO(root, meshes, occluders = []) {
   const cell = 0.007, min = V(-0.62, -0.62, -1.15), dim = [178, 104, 166], occ = new Uint8Array(dim[0] * dim[1] * dim[2]);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert(), M = new THREE.Matrix4(), NM = new THREE.Matrix3();
   const id = (x, y, z) => {
@@ -213,7 +251,7 @@ export function bakeAO(root, meshes) {
     return i < 0 || j < 0 || k < 0 || i >= dim[0] || j >= dim[1] || k >= dim[2] ? -1 : i + dim[0] * (j + dim[1] * k);
   };
   const a = V(0, 0, 0), b = V(0, 0, 0), c = V(0, 0, 0), p = V(0, 0, 0), n = V(0, 0, 0);
-  for (const m of meshes) {
+  for (const m of [...meshes, ...occluders]) {
     M.multiplyMatrices(inv, m.matrixWorld);
     const q = m.geometry.attributes.position, ix = m.geometry.index.array;
     for (let i = 0; i < ix.length; i += 3) {

@@ -11,9 +11,9 @@ export function vehicleMaterial(atlas, mobile) {
     sh.vertexShader = sh.vertexShader
       .replace('#include <common>', `#include <common>
         attribute vec3 aCol; attribute vec4 aMat; attribute vec3 aWheel;
-        attribute vec3 iPaint; attribute vec4 iState; // spin, brake, lights, indicator
+        attribute vec4 iPaint; attribute vec4 iState; // spin, brake, lights, indicator
         uniform float uT; uniform float uNight;
-        varying vec3 vCol; varying vec3 vPbr; varying vec3 vEmi;
+        varying vec3 vCol; varying vec3 vPbr; varying vec3 vEmi; varying float vVis;
         vec3 fl_spin(vec3 p, bool point) {
           float md = aWheel.z;
           if (md < 0.5) return p;
@@ -28,7 +28,7 @@ export function vehicleMaterial(atlas, mobile) {
       .replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nobjectNormal = fl_spin(objectNormal, false);')
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         transformed = fl_spin(transformed, true);
-        vCol = aCol * mix(vec3(1.0), iPaint, aMat.z);
+        vCol = aCol * mix(vec3(1.0), iPaint.rgb, aMat.z); vVis = iPaint.a;
         vPbr = aMat.xyz;
         float code = aMat.w, on = iState.z;
         float blink = step(0.5, fract(uT * 1.5));
@@ -45,7 +45,9 @@ export function vehicleMaterial(atlas, mobile) {
           else vEmi = vec3(1.0, 0.72, 0.42) * on * 0.45;
         }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vPbr; varying vec3 vEmi;')
+      .replace('#include <common>', '#include <common>\nvarying vec3 vCol; varying vec3 vPbr; varying vec3 vEmi; varying float vVis;')
+      // screen-door dissolve for cars that come and go
+      .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vVis < 0.995 && vVis <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;')
       .replace('#include <color_fragment>', '#include <color_fragment>\nvec3 flTex = diffuseColor.rgb; diffuseColor.rgb *= vCol;')
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = vPbr.x;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = vPbr.y;')
@@ -55,6 +57,6 @@ export function vehicleMaterial(atlas, mobile) {
           material.clearcoat *= vPbr.z;
         #endif`);
   };
-  m.customProgramCacheKey = () => 'flylow-vehicle-' + (mobile ? 'm' : 'd');
+  m.customProgramCacheKey = () => 'flylow-vehicle2-' + (mobile ? 'm' : 'd');
   return { material: m, uniforms };
 }

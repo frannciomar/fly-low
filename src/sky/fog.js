@@ -10,7 +10,7 @@ export const fogData = new Float32Array(24);
 export const FOG_GLSL = /* glsl */`
 uniform vec4 flSky[6];
 // 0 horizon towards the sun, haze density | 1 horizon at 90 degrees, mist density at y = 0
-// 2 horizon away from the sun, 1 / mist height | 3 sun direction, enabled | 4 sun glow, glow power
+// 2 horizon away from the sun, 1 / mist height | 3 sun direction, enabled | 4 sun glow, glow power | 5 x: heavy weather 0..1
 vec3 flFogColor(vec3 d) {
   float cosAz = dot(d.xz, flSky[3].xz) / (length(d.xz) * length(flSky[3].xz) + 1e-4);
   vec3 c = mix(flSky[1].rgb, cosAz > 0.0 ? flSky[0].rgb : flSky[2].rgb, cosAz * cosAz);
@@ -56,13 +56,15 @@ C.fog_fragment = `#ifdef USE_FOG
     float fogFactor = smoothstep( fogNear, fogFar, vFogDepth );
   #endif
   vec3 flFogCol = fogColor;
+  float flFloor = 0.0; // landmarks cap their fog to stay readable; heavy weather overrides the cap
   if ( flSky[3].w > 0.5 ) {
     vec3 flRel = ( vec4( vFogView, 0.0 ) * viewMatrix ).xyz;
     float flDist = length( flRel ) + 1e-4;
     fogFactor = flFogAmount( flRel, flDist, cameraPosition.y );
     flFogCol = flFogColor( flRel / flDist );
+    flFloor = fogFactor * flSky[5].x;
   }
-  gl_FragColor.rgb = mix( gl_FragColor.rgb, flFogCol, fogFactor );
+  gl_FragColor.rgb = mix( gl_FragColor.rgb, flFogCol, max( fogFactor, flFloor ) );
 #endif`;
 
 const uniform = { value: fogData };

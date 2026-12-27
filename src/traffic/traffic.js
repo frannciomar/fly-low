@@ -23,7 +23,7 @@ export function create(ctx) {
     const cap = CAPACITY[type] || 14;
     const mesh = new THREE.InstancedMesh(m.geo, material, cap);
     mesh.instanceMatrix.setUsage(THREE.DynamicDrawUsage);
-    m.paint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 3), 3).setUsage(THREE.DynamicDrawUsage);
+    m.paint = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     m.state = new THREE.InstancedBufferAttribute(new Float32Array(cap * 4), 4).setUsage(THREE.DynamicDrawUsage);
     m.geo.setAttribute('iPaint', m.paint); m.geo.setAttribute('iState', m.state);
     m.cap = cap; m.n = 0;
@@ -41,6 +41,8 @@ export function create(ctx) {
   let prevS = state.s, prevX = state.x, wipe = true, clock = 0;
   events.on('crash', () => { wipe = true; });
   events.on('respawn', () => { wipe = true; });
+  const quality = () => { sim.applyQuality(); for (const t in meshes) meshes[t].castShadow = state.quality !== 'baixa'; };
+  events.on('quality', quality); quality();
 
   function resetAll() {
     wipe = false;
@@ -52,12 +54,14 @@ export function create(ctx) {
   function contact() {
     const s = state.s, x = state.x, riding = state.phase === 'riding';
     const slope = Math.sqrt(1 + road.dx(s) ** 2); // the road is sheared in lat, so widths grow with heading
+    // the bike's own footprint turns with it: heading is its angle to the road
+    const h = Math.min(0.5, Math.abs(state.heading || 0)), bikeL = RIDER_L * Math.cos(h) + 0.1 * h, bikeW = RIDER_W * Math.cos(h) + 0.62 * Math.sin(h);
     for (const c of sim.pool) {
-      if (!c.active) continue;
+      if (!c.active || c.fade < 0) continue; // a dissolving car can no longer hurt
       const d0 = c.prevS - prevS, d1 = c.s - s;
       if (Math.min(d0, d1) > 30 || Math.max(d0, d1) < -30) continue;
       const l0 = c.prevLat - prevX, l1 = c.lat - x;
-      if (riding && sweptHit(d0, d1, l0, l1, (c.halfL - 0.08 + RIDER_L) / slope, (c.halfW - 0.04 + RIDER_W) * slope)) {
+      if (riding && sweptHit(d0, d1, l0, l1, (c.halfL - 0.08 + bikeL) / slope, (c.halfW - 0.04 + bikeW) * slope)) {
         ctx.crash('car');
         if (state.phase !== 'riding') return true;
         continue;
@@ -97,7 +101,7 @@ export function create(ctx) {
     e[o + 4] = F.ux; e[o + 5] = F.uy; e[o + 6] = F.uz; e[o + 7] = 0;
     e[o + 8] = -F.fx; e[o + 9] = -F.fy; e[o + 10] = -F.fz; e[o + 11] = 0;
     e[o + 12] = F.x; e[o + 13] = F.y; e[o + 14] = F.z; e[o + 15] = 1;
-    m.paint.setXYZ(i, paint[0], paint[1], paint[2]);
+    m.paint.setXYZW(i, paint[0], paint[1], paint[2], fx.gain);
     m.state.setXYZW(i, (spin / m.r) % 6.283185, brake, lights, ind);
   }
 
@@ -143,6 +147,7 @@ export function create(ctx) {
     const shade = 0.34 + 0.3 * Math.max(0, 1 - ctx.night);
     for (const c of sim.pool) {
       if (!c.active) continue;
+      fx.gain = c.vis;
       if (c.type === 'truck') {
         // articulated: each unit rests on its own axles, the trailer cuts the corner like a real one
         frameAt(c.s + c.dir * 6.0, c.lat, c.dir, models.tractor.wb, c.latV, c.v, 0);
@@ -161,7 +166,7 @@ export function create(ctx) {
     }
     drawHeli(helis.cop, 'heliPolice'); drawHeli(helis.tv, 'heliNews');
     fx.discs.count = 0;
-    for (const h of [helis.cop, helis.tv]) if (h.active) { _o.set(0, 1.82, 0.1).applyQuaternion(h.quat).add(h.pos); _m.compose(_o, h.quat, _one); fx.discs.setMatrixAt(fx.discs.count++, _m); }
+    for (const h of [helis.cop, helis.tv]) if (h.active && h.vis > 0.5) { _o.set(0, 1.82, 0.1).applyQuaternion(h.quat).add(h.pos); _m.compose(_o, h.quat, _one); fx.discs.setMatrixAt(fx.discs.count++, _m); }
     fx.discs.visible = fx.discs.count > 0; if (fx.discs.visible) fx.discs.instanceMatrix.needsUpdate = true;
     helis.lights(clock, ctx.night);
     fx.end();
@@ -176,14 +181,16 @@ export function create(ctx) {
     if (!h.active) return;
     const m = models[type];
     _m.compose(h.pos, h.quat, _one); _m.toArray(meshes[type].instanceMatrix.array, 0);
-    m.paint.setXYZ(0, HP[0], HP[1], HP[2]); m.state.setXYZW(0, 0, 0, Math.max(0.2, ctx.night), 0); m.n = 1;
+    m.paint.setXYZW(0, HP[0], HP[1], HP[2], h.vis); m.state.setXYZW(0, 0, 0, Math.max(0.2, ctx.night), 0); m.n = 1;
   }
 
   return {
     sim, chase, helis, models, meshes, fx, // exposed for debugging
-    update(_, dt) {
+    update(_, dt, real = dt) {
       // teleports (dev ?km=, game over) and respawns start from a clean road
       if ((wipe && state.phase !== 'crash') || Math.abs(state.s - prevS) > 150) resetAll();
+      if (state.options) { sim.setLevel(state.options.transito); chase.setMode(state.options.policia); }
+      sim.fades(real);
       const w = ctx.weather;
       const dark = ctx.night > 0.22 || w.rain > 0.25 || w.fog > 0.3 || w.snow > 0.25 ? 1 : 0;
       ctx.lampsOn += (dark - ctx.lampsOn) * Math.min(1, dt * 1.5);
@@ -199,7 +206,7 @@ export function create(ctx) {
       } else if (dt > 0) {
         sim.step(dt);
         chase.step(dt);
-        helis.step(dt, chase.P);
+        helis.step(dt, chase.P, real);
         contact();
       }
       prevS = state.s; prevX = state.x;

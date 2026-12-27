@@ -93,6 +93,7 @@ export class Geo {
   quad(p0, p1, p2, p3, uv) {
     _a.set(...p0).applyMatrix4(this.m); _b.set(...p1).applyMatrix4(this.m); _d.set(...p2).applyMatrix4(this.m); _w.set(...p3).applyMatrix4(this.m);
     _n.copy(_b).sub(_a).cross(_u.copy(_d).sub(_a)).normalize();
+    if (_n.lengthSq() < 0.5) _n.copy(_d).sub(_a).cross(_u.copy(_w).sub(_a)).normalize(); // first triangle has no area
     const t = uv || [0, 0, 1, 0, 1, 1, 0, 1];
     const i = this.vert(_a.x, _a.y, _a.z, _n.x, _n.y, _n.z, t[0], t[1]);
     this.vert(_b.x, _b.y, _b.z, _n.x, _n.y, _n.z, t[2], t[3]);

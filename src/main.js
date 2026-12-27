@@ -62,6 +62,8 @@ function safe(m, fn, ...args) {
 
 let last = performance.now();
 let shake = 0;
+const CRASH_HITS = [[0, 2.2], [0.45, 1], [1.75, 1], [2.2, 1.5], [3.0, 1], [5.0, 2.4]];
+let tuck = 0, hang = 0, hangV = 0;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -70,14 +72,36 @@ function frame(now) {
   const st = ctx.state;
 
   // camera: rider's eyes
-  const k = st.speed / 86;
+  const k = st.speed / 117;
   shake = (st.offroad ? 0.02 : 0.0022 * k) * (st.phase === 'riding' ? 1 : 0.25);
   const bob = Math.sin(ctx.time * 47) * shake + Math.sin(ctx.time * 31) * shake * 0.6;
-  rig.position.set(road.x(st.s) + st.x + Math.sin(st.lean) * 0.35, road.y(st.s) + 1.32 + bob - Math.abs(st.lean) * 0.12, 0);
-  rig.rotation.set(Math.atan(road.dy(st.s)), -Math.atan(road.dx(st.s)), 0, 'YXZ');
-  const baseFov = ctx.portrait ? 82 : 66;
-  camera.fov += (baseFov + k * k * 14 - st.slowmo * 8 - camera.fov) * Math.min(1, dt * 4);
-  camera.rotation.set(-0.11 - k * 0.02, -st.steer * 0.02, -st.lean * 0.55);
+  // Rider's upper body: a damped spring that follows the lean and starts moving for the corner ahead.
+  const riding = st.phase === 'riding', v = st.speed;
+  const ahead = riding ? Math.atan((road.curvature(st.s + v * 0.7) + road.curvature(st.s + v * 1.2)) * 0.5 * v * v / 9.8) * 0.65 : 0;
+  const hangTo = riding ? Math.max(-0.78, Math.min(0.78, st.lean * 0.95 + ahead * 0.45)) * Math.min(1, 0.25 + v / 45) : 0;
+  hangV += ((hangTo - hang) * 27 - hangV * 8.6) * sdt; // slightly under-damped: the body arrives with weight
+  hang += hangV * sdt;
+  if (!riding) { hang *= 1 - Math.min(1, dt * 4); hangV = 0; }
+  // flat out, the rider tucks in behind the screen
+  const flat = riding ? Math.max(0, Math.min(1, (k - 0.55) / 0.35)) : 0;
+  tuck += (flat * flat * (3 - 2 * flat) - tuck) * Math.min(1, dt * 1.6);
+  ctx.tuck = tuck;
+  ctx.hang = hang; // the cockpit moves against it (bike/bike.js)
+  rig.position.set(road.x(st.s) + st.x + Math.sin(st.lean) * 0.2 + hang * 0.72, road.y(st.s) + 1.42 + bob - hang * hang * 0.78 - tuck * 0.2, 0);
+  rig.rotation.set(Math.atan(road.dy(st.s)), -Math.atan(road.dx(st.s)) - (st.heading || 0), 0, 'YXZ');
+  // very wide lens looking over the bike
+  ctx.baseFov = ctx.portrait ? 98 : 74;
+  camera.fov += (ctx.baseFov + k * k * 17 - st.slowmo * 8 - camera.fov) * Math.min(1, dt * 4);
+  // Hanging off in corners: the head goes out and down to the inside, stays close to level and looks for the exit.
+  const buzz = k * k * 0.0016 * (riding ? 1 : 0);
+  camera.rotation.set((ctx.portrait ? -0.21 : -0.16) + tuck * 0.035 + Math.sin(ctx.time * 83) * buzz, -hang * 0.24, -hang * 0.20 - hangV * 0.012 + Math.sin(ctx.time * 61) * buzz, 'YXZ');
+  // crash cinematic (st.phaseT, real seconds): thrown forward and over, jolted by every break, eyes held on the machine
+  if (st.phase === 'crash') {
+    const t = st.phaseT, go = 1 - Math.exp(-t * 0.75), side = ctx.crashSide; let j = 0, r = 0;
+    for (const [b, a] of CRASH_HITS) if (t > b) { const e = Math.exp(-(t - b) * 5.5) * a; j += e * Math.sin((t - b) * 52); r += e * Math.sin((t - b) * 37 + 1); }
+    camera.rotation.x += -0.13 * go + j * 0.030; camera.rotation.y += side * 0.10 * go + r * 0.016; camera.rotation.z += side * 0.26 * go + r * 0.030;
+    rig.position.y -= 0.16 * go; camera.fov += (ctx.baseFov - 9 - camera.fov) * Math.min(1, dt * 1.5);
+  } else ctx.crashSide = st.lean < -0.05 ? -1 : 1;
   camera.updateProjectionMatrix();
 
   for (const m of modules) safe(m, 'update', ctx, sdt, dt);

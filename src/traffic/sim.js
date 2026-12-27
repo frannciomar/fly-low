@@ -18,14 +18,20 @@ const MIX = {
 const CITY = new Set(['coast_rio', 'paris', 'japan']);
 
 export function createSim(ctx, models) {
-  const MAX = ctx.quality.mobile ? 15 : 24, FAR = ctx.quality.mobile ? 640 : 780, BACK = 170;
   const { road, route, state } = ctx;
+  const POOL = 26, BACK = 170;
+  let MAX = 24, FAR = 1000; // live cars and horizon, by graphics quality; at 420 km/h the horizon is 7 s away from oncoming cars
+  function applyQuality() {
+    const q = state.quality === 'baixa' ? 0 : state.quality === 'media' ? 1 : state.quality === 'alta' ? 2 : ctx.quality.mobile ? 1 : 2;
+    MAX = [13, 18, POOL][q]; FAR = [880, 960, 1050][q];
+  }
+  applyQuality();
   const pool = [];
   // two extra records are reserved for the police cars
-  for (let i = 0; i < MAX + 2; i++) pool.push({ id: i, active: false, police: i >= MAX, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0 });
-  const cars = pool.slice(0, MAX), cops = pool.slice(MAX);
+  for (let i = 0; i < POOL + 2; i++) pool.push({ id: i, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0 });
+  const cars = pool.slice(0, POOL), cops = pool.slice(POOL);
   const gaps = { '1:0': 0, '1:1': 0, '-1:0': 0, '-1:1': 0 };
-  let backWait = 0, quiet = 0;
+  let backWait = 0, quiet = 0, level = state.options?.transito || 'normal';
 
   function pickType(biome) {
     const mix = MIX[biome] || (CITY.has(biome) ? MIX.city : MIX.road);
@@ -37,7 +43,8 @@ export function createSim(ctx, models) {
   function count(type) { let n = 0; for (const c of cars) if (c.active && c.type === type) n++; return n; }
 
   function spawn(s, dir, lane, behind = false) {
-    let c = null; for (const k of cars) if (!k.active) { c = k; break; }
+    let c = null, live = 0; for (const k of cars) if (k.active) live++; else c = c || k;
+    if (live >= MAX) return null;
     if (!c) return null;
     // never materialise on anything already there, never two abreast in the same direction
     for (const o of pool) if (o.active && o.dir === dir && Math.abs(o.s - s) < (o.lane === lane ? 28 : 40) + o.halfL) return null;
@@ -48,7 +55,7 @@ export function createSim(ctx, models) {
     if ((type === 'truck' || type === 'bus') && n > 1) lane = 1; // heavies keep right
     if (type === 'bus' && count('bus') >= 3) type = 'van';
     const m = models[type === 'truck' ? 'tractor' : type];
-    c.active = true; c.type = type; c.dir = dir; c.lane = lane; c.s = c.prevS = s; c.near = false; c.H = type === 'truck' ? 4 : m.H;
+    c.active = true; c.vis = 0; c.fade = 1; c.type = type; c.dir = dir; c.lane = lane; c.s = c.prevS = s; c.near = false; c.H = type === 'truck' ? 4 : m.H;
     c.halfL = type === 'truck' ? 9.0 : m.L / 2; c.halfW = m.W / 2;
     const heavy = type === 'truck' || type === 'bus' || type === 'boxtruck';
     const fast = CITY.has(stage.biome) || stage.biome === 'metro_ny' ? 0.86 : 1;
@@ -62,20 +69,52 @@ export function createSim(ctx, models) {
     return c;
   }
 
-  const spacing = (dir, k) => { const d = clamp(ctx.stageTraffic, 0.05, 1); return (dir > 0 ? 520 - 350 * d : 470 - 310 * d) * k * (1 + clamp((state.speed - 55) / 70, 0, 0.45)); }; // a little more air at top speed
+  // the rider's option scales the density of the place he is in
+  const density = () => { const d = ctx.stageTraffic; return level === 'nenhum' ? 0 : level === 'leve' ? d * 0.35 : level === 'pesado' ? clamp(d * 1.6, 0.8, 1.25) : d; };
+  const spacing = (dir, k) => { const d = clamp(density(), 0.05, 1.25); return (level === 'leve' ? 1.35 : 1) * (dir > 0 ? 620 - 350 * d : 600 - 330 * d) * k * (1 + clamp((state.speed - 55) / 110, 0, 0.55)); }; // a little more air at top speed
 
   function reset() {
     for (const c of pool) c.active = false;
     quiet = 2.5;
     ctx.stageTraffic = route.at(state.s).stage.traffic;
+    fill();
+    for (const c of cars) c.vis = 1; // the screen is black
+  }
+
+  // populate the road ahead, far enough to give the rider at least 4.5 s whatever his speed
+  function fill() {
+    if (level === 'nenhum') return;
     const n = laneCount(road.halfWidth(state.s));
-    for (let l = 0; l < n; l++) {
-      for (let r = rnd(360, 440) + l * 70; r < FAR; r += spacing(1, rnd(0.6, 1.3))) spawn(state.s + r, 1, l);
-      for (let r = rnd(420, 520) + l * 60; r < FAR; r += spacing(-1, rnd(0.6, 1.3))) spawn(state.s + r, -1, l);
+    for (let l = 0; l < n; l++) for (let dir = 1; dir >= -1; dir -= 2) {
+      const from = dir > 0 ? Math.max(350, (state.speed - 19) * 4.5) : Math.max(420, (state.speed + 30) * 4.5);
+      for (let r = from + rnd(0, 90) + l * 65; r < FAR; r += spacing(dir, rnd(0.6, 1.3))) {
+        let ok = true; for (const c of cars) if (c.active && c.dir === dir && (c.lane === l || n === 1) && Math.abs(c.s - state.s - r) < spacing(dir, 0.55)) ok = false;
+        if (ok) spawn(state.s + r, dir, l);
+      }
     }
   }
 
+  // option changed on the panel: surplus cars dissolve, missing ones appear in the distance
+  function setLevel(v) {
+    if (v === level) return;
+    level = v; quiet = 0;
+    for (const k in gaps) gaps[k] = 0;
+    for (const c of cars) {
+      if (!c.active) continue;
+      if (level === 'nenhum') { c.fade = -1; continue; }
+      const min = spacing(c.dir, 0.5);
+      for (const o of cars) if (o !== c && o.active && o.fade > 0 && c.fade > 0 && o.dir === c.dir && o.lane === c.lane && Math.abs(o.s - c.s) < min) { c.fade = -1; break; }
+    }
+    fill();
+  }
+
+  // dissolves run on real time, so they also finish in slow motion
+  function fades(real) {
+    for (const c of pool) if (c.active) { c.vis = clamp(c.vis + c.fade * real * 1.1, 0, 1); if (c.fade < 0 && c.vis <= 0) c.active = false; }
+  }
+
   function flow(dt) {
+    if (level === 'nenhum') return;
     if (quiet > 0) { quiet -= dt; return; }
     const half = road.halfWidth(state.s + FAR), n = laneCount(half);
     for (let dir = 1; dir >= -1; dir -= 2) for (let l = 0; l < n; l++) {
@@ -104,8 +143,8 @@ export function createSim(ctx, models) {
       else if (d > -back - o.halfL && d < front + o.halfL) return false;
     }
     const d = (state.s - c.s) * c.dir;
-    // rider coming from behind needs about 4 s of warning, wherever he is on the road
-    if (d > -Math.max(18, (state.speed - c.v * c.dir) * 4 + 12) && d < 14 && Math.abs(state.x - lat) < w + 2.4) return false;
+    // rider coming from behind needs about 5 s of warning, wherever he is on the road
+    if (d > -Math.max(18, (state.speed - c.v * c.dir) * 5 + 12) && d < 14 && Math.abs(state.x - lat) < w + 2.4) return false;
     return true;
   }
 
@@ -116,7 +155,8 @@ export function createSim(ctx, models) {
       if (!c.active) continue;
       c.prevS = c.s; c.prevLat = c.lat;
       const rel = c.s - state.s;
-      if (rel < -BACK || rel > FAR + 160) { c.active = false; continue; }
+      if (rel < -BACK) { c.active = false; continue; }
+      if (rel > FAR + 120) c.fade = -1;
       const half = road.halfWidth(c.s), n = laneCount(half);
       if (c.lane >= n) c.lane = 0;
 
@@ -177,7 +217,7 @@ export function createSim(ctx, models) {
     }
   }
 
-  return { pool, cars, cops, reset, step, spawn };
+  return { pool, cars, cops, reset, step, spawn, setLevel, fades, applyQuality };
 }
 
 // Exact swept test in (s, lat): does the rider's box touch the vehicle's box at any time during the frame?

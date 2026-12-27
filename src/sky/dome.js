@@ -17,7 +17,8 @@ precision highp float;
 #define PI 3.14159265
 varying vec3 vDir;
 uniform sampler2D uSky, uMie, uNoise;
-uniform float uGain, uCover, uDark, uCirrus, uStars, uAurora, uTime, uFlash, uEyeY, uFrame, uDisc;
+uniform float uGain, uCover, uDark, uCirrus, uStars, uAurora, uTime, uFlash, uEyeY, uFrame, uDisc, uStorm, uRain;
+uniform vec4 uBolt; // direction, strength of the current flash
 uniform int uSteps;
 uniform vec3 uSun, uSunCol, uCloudDir, uCloudSun, uCloudAmb, uCirrusCol, uNightCol, uMoon, uMoonCol, uGround;
 uniform vec2 uOff;
@@ -162,10 +163,39 @@ vec4 clouds(vec3 d, vec3 behind, float dither) {
   return vec4(sum * vis, mix(1.0, trans, vis));
 }
 
+// Thunderstorm deck: a low, churning ceiling with ragged scud and rain shafts under it.
+// Five texture reads and no marching, so the heaviest weather is the cheapest sky.
+vec3 stormDeck(vec3 d, vec3 fog) {
+  float inv = 1.0 / (d.y + 0.06), T = uTime * 0.012;
+  float lod = clamp(log2(inv * 0.45), 0.0, 4.0);
+  vec2 p = d.xz * 1.15 * inv + uOff * 1.7;
+  float a = textureLod(uNoise, p / 15.0 + vec2(T, -T * 0.6) * 0.25, lod).b;
+  vec2 q = p / 6.3 + (a - 0.5) * 0.22 + vec2(-T, T * 0.4) * 0.4;
+  float b = textureLod(uNoise, q, lod).r;
+  float c = textureLod(uNoise, p / 2.1 + (b - 0.5) * 0.10 + vec2(T, T) * 0.7, lod + 0.5).g;
+  float relief = b - textureLod(uNoise, q + vec2(0.012, -0.022), lod + 1.0).r;   // light creeping in from the front
+  float thick = b * 0.60 + a * 0.45 - c * 0.18;
+  float dark = smoothstep(0.12, 0.82, thick);
+  vec3 col = uCloudAmb * (mix(1.25, 0.30, dark) + clamp(relief * 2.6, -0.22, 0.45));
+  float scud = smoothstep(0.60, 0.92, textureLod(uNoise, p / 4.4 + vec2(T * 3.0, -T) + (c - 0.5) * 0.03, lod + 0.5).r);
+  col = mix(col, uCloudAmb * 0.34, scud * 0.75 * smoothstep(0.05, 0.3, d.y));
+  col = mix(col, fog * 1.08, exp(-max(d.y, 0.0) * 6.5) * 0.85);
+  float az = atan(d.x, -d.z);
+  float shaft = textureLod(uNoise, vec2(az * 0.85 + d.y * 0.22 + T * 0.5, 0.31 + d.y * 0.10), 0.0).b;
+  col = mix(col, fog * 0.72, smoothstep(0.42, 0.85, shaft) * smoothstep(0.42, 0.04, d.y) * uRain * 0.7);
+  float g = max(dot(d, uBolt.xyz), 0.0), near = pow(g, 6.0) * 1.6 + pow(g, 40.0) * 3.0;
+  col += vec3(0.66, 0.78, 1.05) * uBolt.w * (near * (0.35 + 1.1 * (1.0 - dark)) + 0.22 * (0.3 + b));
+  return col;
+}
+
 vec3 skyColor(vec3 dir, float dither) {
   vec3 d = dir;
   if (d.y < 0.0) d = normalize(vec3(d.x, 0.0, d.z));
   vec3 fog = flFogColor(d);
+  if (uStorm > 0.985) {
+    float m = 1.0 - exp(-flMistDepth(d * 20000.0, 20000.0, uEyeY));
+    return mix(stormDeck(d, fog), fog, max(exp(-max(d.y, 0.0) * 26.0), m));
+  }
   vec3 col = atmosphere(d);
   col += uNightCol * (0.55 + 0.9 * pow(1.0 - d.y, 4.0));
 #ifndef ENV
@@ -194,6 +224,8 @@ vec3 skyColor(vec3 dir, float dither) {
 
   vec4 cl = clouds(d, col, dither);
   col = col * cl.a + cl.rgb;
+
+  if (uStorm > 0.004) col = mix(col, stormDeck(d, fog), uStorm);
 
   // join with the fog colour used by the terrain at the horizon
   float join = exp(-max(d.y, 0.0) * 26.0);
@@ -224,7 +256,7 @@ export function createDome(noise, scatter) {
   const v = () => ({ value: new THREE.Vector3() }), n = (x = 0) => ({ value: x });
   const uniforms = {
     uSky: { value: sky }, uMie: { value: mie }, uNoise: { value: noise }, flSky: { value: fogData },
-    uGain: n(1), uCover: n(0.3), uDark: n(), uCirrus: n(0.5), uStars: n(), uAurora: n(), uTime: n(), uFlash: n(), uEyeY: n(), uFrame: n(), uDisc: n(1),
+    uGain: n(1), uCover: n(0.3), uDark: n(), uCirrus: n(0.5), uStars: n(), uAurora: n(), uTime: n(), uFlash: n(), uEyeY: n(), uFrame: n(), uDisc: n(1), uStorm: n(), uRain: n(), uBolt: { value: new THREE.Vector4(0, 1, 0, 0) },
     uSteps: n(8), uSun: v(), uSunCol: v(), uCloudDir: v(), uCloudSun: v(), uCloudAmb: v(), uCirrusCol: v(), uNightCol: v(),
     uMoon: v(), uMoonCol: v(), uGround: v(), uOff: { value: new THREE.Vector2() },
   };

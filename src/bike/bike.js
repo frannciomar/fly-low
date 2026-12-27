@@ -1,23 +1,28 @@
 // First-person cockpit: assembles fairing, controls, hands, instruments, mirrors and headlight.
 import * as THREE from 'three';
 import { GAME_NAME } from '../config.js';
-import { V, lerp, clamp, smooth, mat4, grid, sweep, Batch, bakeAO } from './geo.js';
+import { V, lerp, clamp, smooth, mat4, grid, sweep, Batch, bakeAO, setDetail } from './geo.js';
 import { createMaterials } from './materials.js';
-import { TFT_W, TFT_H, FORK_X, buildFairing, buildGlassEdge, glassGeometry, glassMaterial, glassPoint, buildNacelle, buildTank, buildYoke, BLACK } from './chassis.js';
-import { LEVER_AT, leverGeometry, buildControls, buildGrip, buildHand, buildReachFingers } from './controls.js';
+import { TFT_W, TFT_H, FORK_X, buildFairing, buildFrame, buildGlassEdge, glassGeometry, glassMaterial, glassPoint, buildNacelle, buildTank, buildYoke, BLACK } from './chassis.js';
+import { LEVER_AT, leverGeometry, buildControls, buildGrip, buildHand, buildArm, WRIST, ELBOW, buildReachFingers } from './controls.js';
 import { createMirrors } from './mirrors.js';
 import { createDash } from './dash.js';
+import { createGauges, LCD_W, LCD_H } from './gauges.js';
+import { createWreck, breakRules } from './wreck.js';
+import { themeOf, applySlots } from './themes.js';
 
 // Layout keys: portrait phone (0) -> 16:9 desktop (1). Camera space, metres.
 const LAYOUT = {
-  pitch: [0, 0.07], bodyX: [0.74, 1.12],
-  dash: [[0, -0.208, -0.605], [0, -0.223, -0.62]], dashScale: [0.95, 1.04],
-  yoke: [[0, -0.318, -0.488], [0, -0.318, -0.50]], yokeScale: [0.86, 1.04],
-  hand: [[0.152, -0.302, -0.45], [0.325, -0.275, -0.47]], handScale: [0.78, 1.0],
-  handRot: [[0.1, 0.42, 0.12], [0.06, 0.30, 0.10]], // tilt, sweep, droop
-  mirror: [[0.186, -0.056, -0.65], [0.385, -0.075, -0.68]], mirrorScale: [0.95, 1.3],
+  pitch: [0, 0.085], bodyX: [1, 1.1],
+  dash: [[0, -0.200, -0.555], [0, -0.200, -0.555]], dashScale: [0.52, 0.50], // life size: a 145 mm wide display
+  yoke: [[0, -0.272, -0.405], [0, -0.272, -0.42]], yokeScale: [0.98, 1.0],
+  hand: [[0.226, -0.288, -0.42], [0.30, -0.278, -0.42]], handScale: [0.9, 1.0],
+  handRot: [[0.1, 0.40, 0.12], [0.06, 0.32, 0.10]], // tilt, sweep, droop
+  mirror: [[0.207, -0.098, -0.5], [0.45, -0.13, -0.52]], mirrorScale: [0.9, 1.15],
 };
 const mix = (k, p) => (Array.isArray(LAYOUT[k][0]) ? LAYOUT[k][0].map((a, i) => lerp(a, LAYOUT[k][1][i], p)) : lerp(LAYOUT[k][0], LAYOUT[k][1], p));
+
+const CLASSIC_UP = 0.026, CLASSIC_SCALE = 0.92;
 
 function decalTexture() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96;
@@ -37,8 +42,12 @@ export function create(ctx) {
   const dash = createDash(ctx);
   const tftMat = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.32, metalness: 0, emissive: 0xffffff, emissiveMap: dash.texture, emissiveIntensity: 1, toneMapped: false, envMapIntensity: 0.25 });
 
+  const gauges = createGauges(ctx, mats, tftMat), digital = new THREE.Group(); digital.name = 'digital'; dash.dialFace = gauges.face;
+  const classic = () => ctx.state.options?.painel === 'classico';
+
   const root = new THREE.Group(); root.name = 'cockpit'; camera.add(root);
   const mirrors = createMirrors(ctx, mats);
+  const wreck = createWreck(ctx, mats, camera);
   const glow = new THREE.PointLight(0xbfdcff, 0, 0.9, 2);
 
   // ---- headlight: always in the light list (intensity 0 when off) so toggling never recompiles shaders ----
@@ -46,10 +55,34 @@ export function create(ctx) {
   head.position.set(0, -0.35, -1.1); head.target.position.set(0, -2.0, -34);
   rig.add(head, head.target);
 
-  let parts = null, builtP = -1, wantP = 0, settle = 0;
+  let parts = null, builtP = -1, wantP = 0, settle = 0, dirty = false;
+
+  // ---- graphics quality: the sky module measures and decides, everyone follows ctx.gfx.level ----
+  const LEVEL = { baixa: 0, media: 1, alta: 2 };
+  let level = -1, lowMesh = false;
+  function applyQuality() {
+    const q = ctx.state.quality ?? 'auto', l = clamp(ctx.gfx?.level ?? LEVEL[q] ?? (ctx.quality.mobile ? 1 : 2), 0, 2);
+    if (l !== level) { level = l; mirrors.setLevel(l); dash.setRate([10, 15, 20][l]); }
+    const low = q === 'baixa'; // meshes and clearcoat change only on an explicit choice, never by themselves mid-ride
+    if (low !== lowMesh) { lowMesh = low; mats.paint.clearcoat = mats.carbon.clearcoat = low ? 0 : 1; settle = 0.05; dirty = true; }
+  }
+  events.on('quality', () => { applyQuality(); dash.qualityChanged(); });
+
+  // ---- panel and theme: both panels are always built, so a change is instant ----
+  let pop = 0;
+  function applyPanel() {
+    const c = classic(); gauges.pod.visible = c; digital.visible = !c;
+    if (parts) { parts.tft = c ? gauges.tft : parts.tftDigital; parts.lcd = c ? [LCD_W, LCD_H] : [TFT_W, TFT_H]; }
+  }
+  function applyTheme() {
+    const t = themeOf(ctx.state); applySlots(t); gauges.setTheme(); mats.chrome.roughness = t.bezel[1];
+    decalMat.color.set(t.decal); glow.color.set(t.glow); glassMat.color.set(t.tint);
+  }
+  events.on('option', (e) => { if (e.key === 'painel') { applyPanel(); pop = 1; } if (e.key === 'tema') applyTheme(); });
 
   function build(p) {
-    if (parts) { root.traverse((o) => { if (o.isMesh && !mirrors.heads.includes(o.parent)) o.geometry.dispose(); }); }
+    setDetail(lowMesh ? 0.55 : 1); dirty = false;
+    if (parts) { root.traverse((o) => { if (o.isMesh && !mirrors.heads.includes(o.parent) && !o.name.startsWith('keep')) o.geometry.dispose(); }); }
     root.clear();
     const chassis = new THREE.Group(), steer = new THREE.Group(), bodyX = mix('bodyX', p);
     root.add(chassis, steer);
@@ -57,7 +90,8 @@ export function create(ctx) {
     // chassis (fixed to the fairing)
     const S = new THREE.Matrix4().makeScale(bodyX, 1, 1);
     const cb = new Batch(S);
-    buildFairing(cb); buildGlassEdge(cb);
+    const loose = breakRules('body');
+    cb.rules = loose; buildFairing(cb); cb.rules = null; buildFrame(cb); buildGlassEdge(cb);
     const decals = [], addDecal = (g, m, mat = decalMat) => {
       const u = g.attributes.uv; let a = 0, b = 0;
       for (let i = 0; i < u.count; i++) { a = Math.max(a, u.getX(i)); b = Math.max(b, u.getY(i)); }
@@ -68,20 +102,24 @@ export function create(ctx) {
     cb.root = null;
     buildTank(cb, (g) => addDecal(g));
     const dp = mix('dash', p), dm = mat4({ p: dp, r: [-0.33, 0, 0], s: mix('dashScale', p) });
-    cb.root = dm; buildNacelle(cb); cb.root = null;
+    for (const pod of [digital, gauges.pod]) { dm.decompose(pod.position, pod.quaternion, pod.scale); chassis.add(pod); }
+    gauges.pod.position.y += CLASSIC_UP; gauges.pod.scale.multiplyScalar(CLASSIC_SCALE); // the tall dial stands clear of the bars
+    cb.root = null; digital.clear(); const nb = new Batch();
+    buildNacelle(nb, (g) => { addDecal(g); digital.add(decals[decals.length - 1]); });
+    const podMeshes = nb.build(digital, mats), dialMeshes = gauges.buildBody(mats);
 
     const mp = mix('mirror', p), ms = mix('mirrorScale', p);
     mirrors.heads.forEach((h) => {
       const sd = h.userData.sd;
       h.position.set(sd * mp[0], mp[1], mp[2]); h.rotation.set(0.05, -sd * Math.atan(mp[0] / -mp[2]) * 0.8, -sd * 0.05); h.scale.setScalar(ms);
       chassis.add(h);
-      cb.add('satin', mirrors.stalk(sd, h.position, V(sd * 0.262 * bodyX, -0.33, -0.66), ms), null, BLACK);
+      cb.rules = loose; mirrors.wing(cb, sd, h, bodyX); cb.rules = null;
     });
     const chassisMeshes = cb.build(chassis, mats);
     chassisMeshes.forEach((m) => { if (m.name === 'edge') { m.renderOrder = 6; m.castShadow = false; } });
 
     const tft = new THREE.Mesh(new THREE.PlaneGeometry(TFT_W, TFT_H), tftMat);
-    tft.name = 'tft'; tft.applyMatrix4(dm.clone().multiply(mat4({ p: [0, 0, 0.0005] }))); chassis.add(tft);
+    tft.name = 'tft'; tft.position.z = 0.0005; digital.add(tft);
     const gg = glassGeometry(); gg.applyMatrix4(S);
     const glass = new THREE.Mesh(gg, glassMat); glass.name = 'glass'; glass.renderOrder = 5; chassis.add(glass);
     // name along the top of the screen
@@ -98,8 +136,8 @@ export function create(ctx) {
     const mir = new THREE.Matrix4().makeScale(-1, 1, 1);
     const HL = mir.clone().multiply(HR);
     const sb = new Batch(yokeM); buildYoke(sb);
-    sb.root = HR; buildControls(sb, true);
-    sb.root = HL; buildControls(sb, false); buildGrip(sb); buildHand(sb);
+    sb.rules = breakRules('controls'); sb.root = HR; buildControls(sb, true);
+    sb.root = HL; buildControls(sb, false); sb.rules = null; buildGrip(sb); buildHand(sb);
     sb.root = null;
     for (const sd of [-1, 1]) {
       const H = sd > 0 ? HR : HL, h = (x, y, z) => V(x, y, z).applyMatrix4(H);
@@ -119,6 +157,13 @@ export function create(ctx) {
     HR.decompose(twistBase.position, twistBase.quaternion, twistBase.scale); twistBase.add(twist); steer.add(twistBase);
     const tb = new Batch(); buildGrip(tb); buildHand(tb);
     const twistMeshes = tb.build(twist, mats);
+    // forearms: hinged at the wrist, aimed at the elbow every frame
+    const arms = [1, -1].map((sd) => {
+      const holder = new THREE.Group(), pivot = new THREE.Group(), ab = new Batch(new THREE.Matrix4().makeTranslation(...WRIST.map((x) => -x))); buildArm(ab);
+      (sd > 0 ? HR : HL).decompose(holder.position, holder.quaternion, holder.scale); steer.add(holder); holder.add(pivot); pivot.position.set(...WRIST);
+      const meshes = ab.build(pivot, mats), rest = V(...ELBOW).sub(pivot.position);
+      return { sd, holder, pivot, meshes, rest, len: rest.length(), dir: rest.clone().normalize(), elbow: V(...ELBOW).applyMatrix4(sd > 0 ? HR : HL).add(steer.position) };
+    });
     const fR = buildReachFingers(null, twist, mats), fL = buildReachFingers(HL, steer, mats);
 
     const levers = [-1, 1].map((sd) => {
@@ -128,19 +173,24 @@ export function create(ctx) {
       q.setFromEuler(new THREE.Euler(hr[0], -sd * hr[1], -sd * hr[2]));
       const holder = new THREE.Group(); holder.position.copy(pos); holder.quaternion.copy(q); holder.scale.setScalar(hs);
       holder.add(pivot); steer.add(holder);
-      return { pivot, mesh: m, sd };
+      return { pivot, holder, mesh: m, sd };
     });
 
     glow.position.set(0, dp[1] + 0.05, dp[2] + 0.13); root.add(glow);
     root.scale.set(1, 1, 1); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld(true);
-    bakeAO(root, [...chassisMeshes.filter((m) => m.name !== 'edge'), ...steerMeshes, ...twistMeshes, ...fR, ...fL, ...levers.map((l) => l.mesh)]);
-    root.traverse((o) => { o.layers.set(1); if (o.isMesh) o.frustumCulled = false; });
-    parts = { chassis, steer, twist, fR, fL, levers, tft, glass, axis: V(0, Math.sin(-YR), Math.cos(YR)), yokeM };
-    builtP = p;
+    bakeAO(root, [...chassisMeshes.filter((m) => m.name !== 'edge'), ...steerMeshes, ...twistMeshes, ...arms.flatMap((a) => a.meshes), ...fR, ...fL, ...levers.map((l) => l.mesh)], podMeshes);
+    bakeAO(root, podMeshes); bakeAO(root, dialMeshes);
+
+    parts = { arms, chassis, steer, twist, fR, fL, levers, tft, tftDigital: tft, glass, axis: V(0, Math.sin(-YR), Math.cos(YR)), yokeM };
+    parts.edge = chassisMeshes.find((m) => m.name === 'edge'); parts.screenDecal = decals[decals.length - 1];
+    wreck.fit(root, parts, bodyX, mirrors, gauges, digital);
+    camera.traverse((o) => { o.layers.set(1); if (o.isMesh) o.frustumCulled = false; }); camera.layers.enable(0);
+    builtP = p; applyPanel();
   }
 
   // ---- animation state ----
-  let steerA = 0, twistA = 0, brake = 0, clutch = 0, clutchT = 0, gear = 1, flow = 0, rain = 0, kick = 0, on = 0, t = 0;
+  const XAXIS = V(1, 0, 0), LAYOUT_DASH = V(0, 0, 0), MENU_LCD = V(0, 0, 0), AIM = V(0, 0, 0), ELB = V(0, 0, 0), MENU_AT = V(0, 0, 0);
+  let boost = 0, menu = 0, squat = 0, squatV = 0, lastV = 0, steerA = 0, twistA = 0, brake = 0, clutch = 0, clutchT = 0, gear = 1, flow = 0, rain = 0, kick = 0, on = 0, t = 0;
   events.on('engineStart', () => { kick = 1; });
   const DEG = Math.PI / 180, rate = (r, d) => 1 - Math.exp(-r * d);
 
@@ -153,30 +203,72 @@ export function create(ctx) {
 
   function update(_, simDt, dt) {
     const st = ctx.state;
-    if (settle > 0 && (settle -= dt) <= 0 && Math.abs(wantP - builtP) > 0.015) build(wantP);
+    if (settle > 0 && (settle -= dt) <= 0 && (dirty || Math.abs(wantP - builtP) > 0.015)) build(wantP);
     if (!parts) return;
+    if (ctx.gfx && ctx.gfx.level !== level) applyQuality();
     t += dt;
-    const k = st.speed / 86, engine = st.phase === 'starting' || st.phase === 'riding';
+    const k = st.speed / 117, engine = st.phase === 'starting' || st.phase === 'riding';
     const slow = st.timeScale ?? 1;
 
     // keep the framing nearly constant while the camera fov breathes with speed
-    const base = ctx.portrait ? 82 : 66;
-    const ratio = Math.tan(base * DEG / 2) / Math.tan(camera.fov * DEG / 2);
+    const base = ctx.baseFov || (ctx.portrait ? 98 : 74), hang = ctx.hang || 0;
+    const ratio = Math.min(1, Math.tan(base * DEG / 2) / Math.tan(camera.fov * DEG / 2));
     root.scale.z = lerp(1, ratio, 0.65);
     root.scale.x = Math.min(1, ctx.width / Math.max(1, ctx.height) / 0.45);
 
     // engine and road vibration
     kick = Math.max(0, kick - dt * 1.8);
-    const amp = engine ? (0.00022 + 0.00055 * st.rpm + 0.0009 * k * k + kick * 0.0022 + (st.offroad ? 0.004 : 0)) * lerp(0.35, 1, slow) : 0;
+    const amp = engine ? (0.00022 + 0.00055 * st.rpm + 0.0014 * k * k * k + kick * 0.0022 + (st.offroad ? 0.004 : 0)) * lerp(0.35, 1, slow) : 0;
     const w = t * slow;
     root.position.set(Math.sin(w * 151) * amp, Math.sin(w * 187 + 1) * amp + Math.sin(w * 23) * amp * 0.8, Math.sin(w * 97) * amp * 0.5);
+    // at very high speed the rider tucks behind the screen: the machine comes up to meet the eye, buffeted by the wind
+    const tuck = ctx.tuck || 0, gust = tuck * lerp(0.3, 1, slow) * 0.0016;
+    root.position.y += tuck * 0.030 + gust * Math.sin(w * 11.3) * Math.sin(w * 4.1); root.position.x += gust * Math.sin(w * 7.7) * Math.sin(w * 2.9); root.position.z += tuck * 0.022;
     if (!engine) root.position.y += Math.sin(t * 1.5) * 0.0012; // breathing at rest
-    root.rotation.set(mix('pitch', builtP) + kick * 0.012 * Math.sin(t * 30) - (st.throttle ? 0.006 : -0.006) * Math.min(1, k * 4), 0, -st.lean * 0.13);
+    // weight transfer: squat on the gas, dive when the throttle closes
+    const acc = simDt > 1e-5 ? clamp((st.speed - lastV) / simDt, -14, 17) : 0; lastV = st.speed;
+    squatV += ((acc * 0.0021 - squat) * 60 - squatV * 9) * simDt; squat += squatV * simDt;
+    root.rotation.set(mix('pitch', builtP) + kick * 0.012 * Math.sin(t * 30) + squat, hang * 0.20, -(st.lean + camera.rotation.z) * 0.96);
+    // The rider hangs off: seen from the helmet, the machine swings out to the outside of the corner, tilted, half out of frame.
+    const wide = Math.abs(hang) / 0.75, half = Math.tan(camera.fov * DEG / 2) * Math.min(1.1, ctx.width / Math.max(1, ctx.height)) * 0.555;
+    root.position.x -= hang / 0.75 * (half * 0.74 - 0.10); root.position.y += wide * wide * 0.018 - squat * 0.10; root.position.z += squat * 0.12;
+
+    // crash: the front stops, the tail lifts, the bars are torn sideways
+    const hurt = st.phase === 'crash' ? st.phaseT : 0, fall = hurt ? 1 - Math.exp(-hurt * 0.7) : 0, side = ctx.crashSide || 1;
+    if (hurt) {
+      let hit = 0; for (const b of [0, 0.45, 1.75, 2.2, 3.0]) if (hurt > b) hit += Math.exp(-(hurt - b) * 5) * Math.sin((hurt - b) * 46);
+      root.rotation.x += 0.16 * fall + hit * 0.010; root.rotation.z -= side * 0.24 * fall; root.rotation.y += side * 0.10 * fall; root.position.y += hit * 0.005 - 0.02 * fall; root.position.z += 0.05 * fall;
+    }
+
+    // Panel menu (state.menuOpen): the rider leans in and the display goes to a fixed place and size on screen, level and
+    // still, so every target is finger sized and the road stays in view above it.
+    menu += ((st.menuOpen ? 1 : 0) - menu) * rate(st.menuOpen ? 7 : 8, dt); if (menu < 0.002) menu = 0;
+    pop = Math.max(0, pop - dt * 4);
+    gauges.setOpen(smooth(0, 1, menu)); dash.slide = menu;
+    if (menu > 0) {
+      const c = classic(), m = smooth(0, 1, menu), tan = Math.tan(camera.fov * DEG / 2), asp = ctx.width / Math.max(1, ctx.height), [lw, lh] = parts.lcd, tall = ctx.portrait;
+      const high = ctx.height < 500 ? 0.54 : 0.42; // landscape: share of the height taken by the menu
+      const fill = tall ? 0.93 : high * lw / lh / asp, at = tall ? -0.55 : high - 0.98, face = 0.30;
+      const s = mix('dashScale', builtP) * (c ? CLASSIC_SCALE : 1), dist = (lw / 2) * s * root.scale.x / (fill * tan * asp) * (1 + 0.05 * Math.sin(pop * Math.PI));
+      root.scale.z = lerp(root.scale.z, 1, m);
+      const dp = MENU_LCD.set(0, c ? gauges.lcdY : 0, c ? gauges.menuZ : 0).multiplyScalar(s).applyAxisAngle(XAXIS, -0.33).add(LAYOUT_DASH.fromArray(mix('dash', builtP))); if (c) dp.y += CLASSIC_UP; dp.applyAxisAngle(XAXIS, face);
+      root.position.lerp(MENU_AT.set(-dp.x, at * tan * dist - dp.y, -dist - dp.z), m);
+      root.rotation.set(lerp(root.rotation.x, face, m), root.rotation.y * (1 - m), root.rotation.z * (1 - m));
+    }
 
     // bars: counter-steer against the lean
-    const target = clamp(st.lean * 0.10 - (st.steer || 0) * 0.02 * (1 - k), -0.11, 0.11) + (engine ? 0 : 0.015 * Math.sin(t * 0.5));
+    const target = clamp(st.lean * 0.10 - (st.steer || 0) * 0.02 * (1 - k), -0.11, 0.11) + side * 0.42 * fall + (engine ? 0 : 0.015 * Math.sin(t * 0.5));
     steerA += (target - steerA) * rate(7, dt);
     parts.steer.quaternion.setFromAxisAngle(parts.axis, steerA + Math.sin(w * 61) * amp * 1.2);
+
+    // forearms: hands stay on the grips, elbows stay with the body. Inner elbow drops out, outer arm reaches across.
+    root.updateMatrixWorld(true);
+    for (const a of parts.arms) {
+      const inside = clamp(hang * a.sd / 0.75, -1, 1);
+      AIM.copy(a.elbow); AIM.x += a.sd * (0.05 * Math.max(0, inside) - 0.10 * Math.max(0, -inside)); AIM.y += -0.06 * Math.max(0, inside) + 0.05 * Math.max(0, -inside); AIM.lerp(root.worldToLocal(ELB.copy(AIM).applyMatrix4(camera.matrixWorld)), 0.72 * (1 - menu)).applyMatrix4(root.matrixWorld);
+      a.holder.worldToLocal(AIM).sub(a.pivot.position); const len = AIM.length();
+      a.pivot.quaternion.setFromUnitVectors(a.dir, AIM.divideScalar(len)); a.pivot.scale.setScalar(1).z = clamp(len / a.len, 0.85, 1.3);
+    }
 
     // throttle hand, brake fingers and lever, clutch on gear change
     twistA += ((engine && st.throttle ? 0.30 : 0) + (engine ? 0.02 : 0) - twistA) * rate(9, dt);
@@ -195,25 +287,49 @@ export function create(ctx) {
 
     // rain on the screen
     rain += (clamp(ctx.weather.rain) - rain) * Math.min(1, dt * 0.8);
-    flow += simDt * (0.12 + 5.5 * k) * (k > 0.04 ? 1 : -1);
+    flow += simDt * (1 - 0.85 * (st.slowmo || 0)) * (0.12 + 5.5 * k) * (k > 0.04 ? 1 : -1);
     if (Math.abs(flow) > 4000) flow = 0;
-    gu.uRain.value = rain; gu.uFlow.value = flow; gu.uSpeed.value = k; gu.uAmb.value = lerp(0.85, 0.07, ctx.night) * lerp(1, 0.6, clamp(ctx.weather.cloud));
+    gu.uRain.value = rain; gu.uFlow.value = flow; gu.uSpeed.value = k; gu.uAmb.value = lerp(0.85, 0.07, ctx.night) * lerp(1, 0.6, clamp(ctx.weather.cloud)) * (1 + 0.35 * (st.slowmo || 0)); // drops hang on the glass and catch the light
 
     // lights
+    bannerMat.opacity = 0.75 * (1 - menu); // keep the horizon clear while the menu is open
     bannerMat.color.setScalar(lerp(0.8, 0.12, ctx.night));
     on += ((engine ? 1 : 0) - on) * rate(10, dt);
     head.intensity = 95 * on * smooth(0.2, 0.45, ctx.night);
-    glow.intensity = 0.02 * ctx.night;
-    tftMat.emissiveIntensity = lerp(1.0, 0.72, ctx.night);
+    wreck.update(dt);
+    glow.intensity = hurt && hurt < 4.9 ? 0.10 + 0.14 * Math.abs(Math.sin(hurt * 37) * Math.sin(hurt * 23)) : 0.02 * ctx.night; // sparks light the wreck
+    const pale = themeOf(st).pale; tftMat.emissiveIntensity = pale ? lerp(0.82, 0.34, ctx.night) : lerp(0.95, 0.62, ctx.night);
+    if (hurt > 1.2) tftMat.emissiveIntensity *= hurt > 3.1 ? 0 : Math.sin(hurt * 61) * Math.sin(hurt * 17) > 0.1 * (3.1 - hurt) ? 0.12 : 1.1; // the display dies
+    boost += ((engine && st.throttle ? 0.35 + 2.0 * st.rpm : engine ? -0.35 : 0) - boost) * rate(st.throttle ? 5 : 9, simDt); ctx.boost = boost;
+    gauges.update(dt, simDt);
+    const span = classic() ? gauges.visible : 1; dash.texture.repeat.y = span; dash.texture.offset.y = 1 - span;
 
     dash.update(dt);
   }
+
+  // panel menu: screen point -> LCD coordinates -> button
+  const ro = V(0, 0, 0), rd = V(0, 0, 0), inv = new THREE.Matrix4(), hitAt = V(0, 0, 0);
+  function pick(node, cx, cy) { // screen point -> point on the node's z = 0 plane, in its own space
+    const b = ctx.renderer.domElement.getBoundingClientRect();
+    rd.set(((cx - b.left) / b.width) * 2 - 1, 1 - ((cy - b.top) / b.height) * 2, 0.5).unproject(camera);
+    inv.copy(node.matrixWorld).invert(); camera.getWorldPosition(ro).applyMatrix4(inv); rd.applyMatrix4(inv).sub(ro);
+    const k = -ro.z / rd.z; return k > 0 ? hitAt.copy(ro).addScaledVector(rd, k) : null;
+  }
+  // 'panel' on the closed cluster; with the menu open an option key, 'close', or null outside
+  ctx.state.dashHit = (cx, cy) => {
+    const st = ctx.state; if (!parts || !(st.phase === 'idle' ? dash.ready() : st.slowOn)) return null;
+    const c = classic();
+    if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && p.x > (c ? -0.34 : -0.21) && p.x < (c ? 0.30 : 0.21) && p.y > -0.25 && p.y < 0.20 ? 'panel' : null; }
+    const p = pick(parts.tft, cx, cy); if (!p) return null;
+    return dash.hit(p.x / parts.lcd[0] + 0.5, (0.5 - p.y / parts.lcd[1]) * (c ? gauges.visible : 1)) ?? (Math.abs(p.x) < parts.lcd[0] / 2 && p.y < 0 ? 'menu' : null);
+  };
+  applyQuality(); applyTheme();
 
   // no hitch on the first frame: the instrument is painted before it is seen
   dash.draw();
   return {
     update, resize,
-    preRender() { if (parts) mirrors.preRender(); },
-    debug: { root, get parts() { return parts; }, mirrors, dash, head },
+    preRender() { if (parts && !(menu > 0.9 && ctx.portrait)) mirrors.preRender(); /* off screen behind the menu */ },
+    debug: { root, get parts() { return parts; }, mirrors, dash, gauges, head, wreck },
   };
 }

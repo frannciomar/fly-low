@@ -3,9 +3,25 @@ import { MAX_LIVES } from '../config.js';
 import { road, route } from './road.js';
 
 const SAVE_KEY = 'flylow.save.v1';
-const VMAX = 86; // m/s, about 310 km/h
-const SLOWMO_FROM = 44; // m/s
-const SLOWMO_MAX = 3.5; // real seconds
+const QUALITY_KEY = 'flylow.quality.v1';
+export const QUALITIES = ['auto', 'baixa', 'media', 'alta'];
+const VMAX = 117; // m/s, about 420 km/h
+// crash cinematic, in real seconds: impact -> pieces break -> debris reaches the visor -> black
+export const CRASH = { black: 5.2, end: 6.4, timeScale: 0.06 };
+const OPTIONS_KEY = 'flylow.options.v1';
+// Gameplay options, changed on the panel while in slow motion. First value = follow the journey.
+export const OPTIONS = {
+  clima: ['auto', 'limpo', 'nublado', 'chuva', 'tempestade', 'neblina', 'neve'],
+  estacao: ['auto', 'primavera', 'verao', 'outono', 'inverno'],
+  hora: ['auto', 'amanhecer', 'dia', 'entardecer', 'noite'],
+  temperatura: ['auto', -10, 0, 15, 25, 40],
+  transito: ['normal', 'nenhum', 'leve', 'pesado'],
+  policia: ['auto', 'desligada', 'perseguicao'],
+  painel: ['digital', 'classico'],
+  tema: ['samurai', 'carbono', 'heritage', 'sakura', 'aurora', 'perola'],
+};
+const HOURS = { amanhecer: 6.1, dia: 12.5, entardecer: 17.9, noite: 23 };
+const GRIP = 28; // m/s² of cornering the tyres can give (arcade tyres, no riding aids)
 
 export function createEvents() {
   const map = {};
@@ -26,18 +42,51 @@ export function createGame(canvas, events) {
   const state = {
     phase: 'intro', // intro | idle | starting | riding | crash
     phaseT: 0,
-    s: saved?.s ?? 0, x: 3, speed: 0, lean: 0, steer: 0,
+    s: saved?.s ?? 0, x: 3, speed: 0, lean: 0, steer: 0, heading: 0, turn: 0,
     throttle: false, timeScale: 1, slowmo: 0, rpm: 0, gear: 1,
     lives: saved?.lives ?? MAX_LIVES,
     odometer: saved?.odometer ?? 0, // metres in this journey
     best: saved?.best ?? 0,
     clock: 0, day: 1, fade: 1, invulnerable: 0, offroad: false, gameOver: false,
   };
+  try { state.quality = localStorage.getItem(QUALITY_KEY); } catch { /* private mode */ }
+  if (!QUALITIES.includes(state.quality)) state.quality = 'auto';
+  // Set by the dashboard module: (clientX, clientY) => 'quality' | null
+  state.dashHit = null; // may also return any key of OPTIONS, or 'quality'
+  state.slowOn = false;
+  state.menuOpen = false; // true = the view zooms into the panel
+  let savedOptions = null;
+  try { savedOptions = JSON.parse(localStorage.getItem(OPTIONS_KEY)); } catch { /* none */ }
+  state.options = Object.fromEntries(Object.entries(OPTIONS).map(([k, v]) => [k, v.includes(savedOptions?.[k]) ? savedOptions[k] : v[0]]));
+  let clockShift = 0;
+
+  function cycleOption(key) {
+    if (key === 'quality') return cycleQuality();
+    const list = OPTIONS[key];
+    if (!list) return;
+    state.options[key] = list[(list.indexOf(state.options[key]) + 1) % list.length];
+    try { localStorage.setItem(OPTIONS_KEY, JSON.stringify(state.options)); } catch { /* private mode */ }
+    events.emit('option', { key, value: state.options[key] });
+  }
+
+  function toggleSlow() {
+    if (state.phase !== 'riding') return;
+    state.slowOn = !state.slowOn;
+    events.emit('slowmo', state.slowOn);
+  }
+
+  function cycleQuality() {
+    state.quality = QUALITIES[(QUALITIES.indexOf(state.quality) + 1) % QUALITIES.length];
+    try { localStorage.setItem(QUALITY_KEY, state.quality); } catch { /* private mode */ }
+    events.emit('quality', state.quality);
+  }
+
   if (local && q.has('km')) state.s = +q.get('km') * 1000; // dev only
   const auto = local && q.has('auto');
   if (auto) { state.phase = 'riding'; state.fade = 0; state.speed = 30; } // dev only: skip the intro
 
-  let anchorX = 0, pointer = false, keyL = false, keyR = false, keyT = false, slowUsed = 0, saveT = 0;
+  let anchorX = 0, pointer = false, keyL = false, keyR = false, keyT = false, saveT = 0;
+  let downAt = 0, downX = 0, downY = 0, lastTap = -1e9;
 
   function save() {
     try {
@@ -49,10 +98,25 @@ export function createGame(canvas, events) {
 
   function press() {
     events.emit('userGesture');
-    if (state.phase === 'idle') { setPhase('starting'); events.emit('engineStart'); }
+    if (state.phase === 'idle') { state.menuOpen = false; setPhase('starting'); events.emit('engineStart'); }
   }
 
   canvas.addEventListener('pointerdown', (e) => {
+    // the panel menu works only with the bike stopped, so it never fights the throttle
+    const hit = state.phase === 'idle' || state.slowOn ? state.dashHit?.(e.clientX, e.clientY) : null;
+    if (hit) {
+      events.emit('userGesture'); lastTap = -1e9;
+      if (hit === 'panel') state.menuOpen = true;
+      else if (hit === 'close') state.menuOpen = false;
+      else if (state.menuOpen) cycleOption(hit);
+      return;
+    }
+    // with the panel open, a tap elsewhere only closes it (a double tap still leaves slow motion)
+    if (state.menuOpen) { state.menuOpen = false; lastTap = e.timeStamp; return; }
+    // quick double tap toggles slow motion
+    if (e.timeStamp - lastTap < 300) { toggleSlow(); lastTap = -1e9; downAt = -1e9; }
+    else downAt = e.timeStamp;
+    downX = e.clientX; downY = e.clientY;
     pointer = true; anchorX = e.clientX; state.steer = 0;
     canvas.setPointerCapture?.(e.pointerId); press();
   });
@@ -64,12 +128,17 @@ export function createGame(canvas, events) {
     if (d < -1) { anchorX = e.clientX + range; d = -1; }
     state.steer = d;
   });
-  const up = () => { pointer = false; state.steer = 0; };
+  const up = (e) => {
+    if (pointer && e.type === 'pointerup' && e.timeStamp - downAt < 220 && Math.hypot(e.clientX - downX, e.clientY - downY) < 14) lastTap = e.timeStamp;
+    pointer = false; state.steer = 0;
+  };
   canvas.addEventListener('pointerup', up);
   canvas.addEventListener('pointercancel', up);
   addEventListener('contextmenu', (e) => e.preventDefault());
 
   const key = (e, v) => {
+    if (e.code === 'KeyQ') { if (v && !e.repeat) cycleQuality(); return; }
+    if (e.code === 'KeyS' || e.code === 'ArrowDown') { if (v && !e.repeat) toggleSlow(); e.preventDefault(); return; }
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keyL = v;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keyR = v;
     else if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) { keyT = v; if (v && !e.repeat) press(); }
@@ -88,6 +157,7 @@ export function createGame(canvas, events) {
     state.gameOver = state.lives <= 0;
     state.best = Math.max(state.best, state.odometer);
     setPhase('crash');
+    state.slowOn = false; state.slowmo = 0; state.impactSpeed = state.speed; state.crashCause = cause; state.timeScale = CRASH.timeScale;
     events.emit('crash', { cause, gameOver: state.gameOver, speed: state.speed });
   }
 
@@ -96,7 +166,7 @@ export function createGame(canvas, events) {
       state.s = 0; state.odometer = 0; state.lives = MAX_LIVES; state.gameOver = false;
     }
     state.x = road.halfWidth(state.s) / 2;
-    state.speed = 0; state.lean = 0; state.invulnerable = 3;
+    state.speed = 0; state.lean = 0; state.heading = 0; state.turn = 0; state.invulnerable = 3;
     setPhase('idle');
     save();
     events.emit('respawn');
@@ -108,7 +178,12 @@ export function createGame(canvas, events) {
     if (auto) {
       if (state.phase === 'idle') press();
       pointer = true;
-      state.steer = Math.max(-1, Math.min(1, (road.halfWidth(state.s) / 2 - state.x) * 0.4 + road.curvature(state.s) * 60));
+      // dev autopilot: asks for the cornering the road needs plus a correction towards the lane
+      const vx = state.speed * Math.sin(state.heading);
+      const need = road.curvature(state.s + state.speed * 0.2) * state.speed * state.speed + (road.halfWidth(state.s) / 2 - state.x) * 3 - vx * 3.5;
+      const u = Math.max(-1, Math.min(1, need / GRIP));
+      state.steer = Math.sign(u) * Math.pow(Math.abs(u), 1 / 1.4);
+      if (state.speed > 45) pointer = false;
       state.invulnerable = 1;
     }
     const keys = (keyR ? 1 : 0) - (keyL ? 1 : 0);
@@ -118,27 +193,28 @@ export function createGame(canvas, events) {
 
     if (state.phase === 'intro' && state.phaseT > 3.6) setPhase('idle');
     if (state.phase === 'starting' && state.phaseT > 1.1) setPhase('riding');
-    if (state.phase === 'crash' && state.phaseT > 2.4) respawn();
+    if (state.phase === 'crash' && state.phaseT > CRASH.end) respawn();
 
-    // cinematic slow motion: finger lifted at high speed
-    if (state.phase === 'riding' && !throttle && state.speed > SLOWMO_FROM && slowUsed < SLOWMO_MAX) {
-      slowUsed += dt;
-      state.slowmo = Math.min(1, state.slowmo + dt * 3);
-    } else {
-      state.slowmo = Math.max(0, state.slowmo - dt * 2.5);
-      if (throttle) slowUsed = 0;
-    }
-    state.timeScale = 1 - 0.72 * state.slowmo;
+    // cinematic slow motion: toggled by a double tap, the throttle keeps working as usual
+    if (state.phase !== 'riding') state.slowOn = false;
+    if (!state.slowOn && state.phase !== 'idle') state.menuOpen = false;
+    state.slowmo = Math.max(0, Math.min(1, state.slowmo + (state.slowOn ? dt * 3 : -dt * 2.5)));
+    state.timeScale = state.phase === 'crash' ? CRASH.timeScale : 1 - 0.88 * state.slowmo;
     const sdt = dt * state.timeScale;
 
     if (state.phase === 'riding') {
       const v = state.speed;
-      if (throttle) state.speed += 13 * (1 - Math.pow(v / VMAX, 2)) * sdt;
+      if (throttle) state.speed += 17 * (1 - Math.pow(v / VMAX, 2)) * sdt;
       else state.speed = Math.max(0, v - (2.5 + v * 0.06) * sdt);
       const curv = road.curvature(state.s);
       const grip = Math.min(1, state.speed / 12);
-      const drift = -curv * state.speed * state.speed * 0.11;
-      state.x += (steer * (5 + state.speed * 0.085) * grip + drift) * sdt;
+      // No assistance: the input only leans the bike, leaning turns it, and the heading stays until corrected.
+      // Curves must be steered; too fast for the tyres and the bike runs wide.
+      const want = Math.sign(steer) * Math.pow(Math.abs(steer), 1.4) * Math.min(GRIP, state.speed * 0.9);
+      state.turn += (want - state.turn) * Math.min(1, sdt * 7);
+      state.heading += (state.turn / Math.max(state.speed, 6) - curv * state.speed) * grip * sdt;
+      state.heading = Math.max(-0.5, Math.min(0.5, state.heading));
+      state.x += state.speed * Math.sin(state.heading) * sdt;
 
       const half = road.halfWidth(state.s);
       const over = Math.abs(state.x) - half;
@@ -147,19 +223,23 @@ export function createGame(canvas, events) {
         state.speed -= state.speed * 0.35 * sdt;
         if (over > 1.6) {
           if (state.speed > 18 && state.invulnerable <= 0) crash('offroad');
-          else state.x = Math.sign(state.x) * (half + 1.6);
+          else { state.x = Math.sign(state.x) * (half + 1.6); state.heading = 0; } // slow bump into the rail
         }
       }
       const d = state.speed * sdt;
       state.s += d; state.odometer += d;
-      const target = Math.max(-0.75, Math.min(0.75, steer * 0.42 * grip + Math.atan(curv * state.speed * state.speed / 9.8) * 0.55));
+      const target = Math.max(-0.75, Math.min(0.75, Math.atan(state.turn / 9.8) * 0.65 * grip));
       state.lean += (target - state.lean) * Math.min(1, sdt * 6);
+    } else if (state.phase === 'crash') {
+      // the wreck keeps sliding forward in extreme slow motion
+      state.speed = Math.max(0, state.speed - 14 * sdt);
+      state.s += state.speed * sdt;
     } else {
       state.lean += (0 - state.lean) * Math.min(1, dt * 4);
     }
 
     // gearbox / rpm (0..1) for audio and dashboard
-    const tops = [0, 22, 36, 49, 61, 73, VMAX + 1];
+    const tops = [0, 29, 48, 66, 83, 100, VMAX + 1];
     let g = 1;
     while (g < 6 && state.speed > tops[g]) g++;
     state.gear = g;
@@ -169,12 +249,17 @@ export function createGame(canvas, events) {
     state.rpm += (Math.min(1, rpm) - state.rpm) * Math.min(1, dt * 12);
 
     state.invulnerable = Math.max(0, state.invulnerable - sdt);
-    state.clock = route.clock(state.s);
+    // a chosen time of day is reached by sweeping the sky, not by jumping
+    const base = route.clock(state.s), want = HOURS[state.options.hora];
+    let shift = want === undefined ? 0 : (((want - base) % 24) + 36) % 24 - 12;
+    let gap = (((shift - clockShift) % 24) + 36) % 24 - 12;
+    clockShift += Math.sign(gap) * Math.min(Math.abs(gap), dt * 6);
+    state.clock = base + clockShift;
     state.day = state.clock >= 24 ? 2 : 1;
 
     // screen fade: 1 = black
-    const fadeTo = state.phase === 'crash' ? 1 : state.phase === 'intro' ? (state.phaseT < 3.0 ? 1 : 0) : 0;
-    const rate = state.phase === 'crash' ? 9 : 0.9;
+    const fadeTo = state.phase === 'crash' ? (state.phaseT > CRASH.black ? 1 : 0) : state.phase === 'intro' ? (state.phaseT < 3.0 ? 1 : 0) : 0;
+    const rate = state.phase === 'crash' ? 14 : 0.9;
     state.fade += Math.sign(fadeTo - state.fade) * Math.min(Math.abs(fadeTo - state.fade), dt * rate);
 
     saveT += dt;

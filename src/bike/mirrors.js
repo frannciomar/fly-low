@@ -1,18 +1,18 @@
 // Two working rear-view mirrors sharing one low-res, rear-facing render of layer 0.
 import * as THREE from 'three';
 import { V, lerp, grid, sweep, Batch } from './geo.js';
-import { RED } from './chassis.js';
+import { SLOT } from './themes.js';
 
 const W = 0.066, H = 0.036; // half sizes of the glass
 const outline = (a, sd, o, k = 1) => { // rounded, swept shape: taller inside, pointed outside
-  const c = Math.cos(a), s = Math.sin(a), p = 2 / 3.1;
+  const c = Math.cos(a), s = Math.sin(a), p = 2 / 4.6;
   const x = Math.sign(c) * Math.pow(Math.abs(c), p), y = Math.sign(s) * Math.pow(Math.abs(s), p);
-  o.x = sd * x * W * k; o.y = y * H * k * (1 - 0.16 * x) + 0.006 * x; return o;
+  o.x = sd * x * W * k; o.y = y * H * k * (1 - 0.30 * x) + 0.010 * x; return o;
 };
 
 export function createMirrors(ctx, mats) {
   const mobile = ctx.quality.mobile;
-  const rt = new THREE.WebGLRenderTarget(mobile ? 448 : 768, mobile ? 160 : 274, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
+  const rt = new THREE.WebGLRenderTarget(448, 160, { type: THREE.HalfFloatType, minFilter: THREE.LinearFilter, magFilter: THREE.LinearFilter });
   const cam = new THREE.PerspectiveCamera(17, 2.8, 0.4, 900);
   cam.layers.set(0);
   const glassMat = new THREE.MeshBasicMaterial({ map: rt.texture, vertexColors: true, color: 0xe9f0f2 });
@@ -24,7 +24,7 @@ export function createMirrors(ctx, mats) {
       const a = u * Math.PI * 2, t = v * Math.PI / 2;
       outline(a, sd, o, 1.09 * Math.pow(Math.cos(t), 0.55)); o.z = -0.034 * Math.sin(t) - 0.001;
       if (v === 1) { o.x = 0; o.y = 0; }
-    }, 40, 10, { wrap: true, flip: sd < 0 }), null, RED);
+    }, 40, 10, { wrap: true, flip: sd < 0 }), null, { slot: SLOT.body });
     b.add('satin', grid((u, v, o) => {
       const k = Math.round(v * 5), q = [[1.09, -0.001], [1.095, 0.002], [1.08, 0.0046], [1.05, 0.0052], [1.015, 0.0036], [1.0, -0.001]][k];
       outline(u * Math.PI * 2, sd, o, q[0]); o.z = q[1];
@@ -46,18 +46,36 @@ export function createMirrors(ctx, mats) {
   }
 
   const q = new THREE.Quaternion(), half = new THREE.Quaternion().setFromEuler(new THREE.Euler(0.012, Math.PI, 0, 'YXZ')), roll = new THREE.Quaternion(), Z = V(0, 0, 1);
-  let tick = 0, first = true;
+  let tick = 0, first = true, every = 2;
   return {
+    setLevel(l) { // 0 baixa, 1 media, 2 alta
+      every = [4, 2, mobile ? 2 : 1][l]; cam.far = [350, 700, 900][l]; cam.updateProjectionMatrix();
+      const w = [320, 448, mobile ? 576 : 768][l]; if (rt.width !== w) { rt.setSize(w, Math.round(w / 2.8)); first = true; }
+    },
     heads, camera: cam, target: rt,
-    stalk(sd, head, foot, scale) { // aerodynamic stem from the fairing to the head
-      const k = scale, inner = head.clone().add(V(-sd * 0.045 * k, -0.016 * k, -0.034 * k));
-      const mid = inner.clone().lerp(foot, 0.5).add(V(-sd * 0.004, 0.014, -0.028));
-      return sweep([inner.clone().add(V(sd * 0.03 * k, 0.006 * k, 0.012 * k)), inner, mid, foot], { r: (t) => [lerp(0.0065, 0.0095, t), lerp(0.011, 0.017, t)], side: V(1, 0, 0.3), seg: 22, rad: 14, n: 2.2 });
+    // Aero wing: the mirror is the endplate of a carbon winglet; a second, shorter wing works below it.
+    wing(b, sd, head, bodyX) {
+      head.updateMatrix();
+      const at = (x, y, z) => V(sd * x, y, z).applyMatrix4(head.matrix);
+      const blade = (key, pts, c0, c1, th, color, lift = 0, cut = [0, 1]) => { // lens section swept through pts, chord along Z
+        const n = pts.length - 1, P = V(0, 0, 0);
+        b.add(key, grid((u, v, o) => {
+          const w = lerp(cut[0], cut[1], v) * n, i = Math.min(n - 1, Math.floor(w)); P.lerpVectors(pts[i], pts[i + 1], w - i);
+          const a = u * Math.PI * 2, x = Math.cos(a), c = lerp(c0, c1, w / n) / 2, t = th * (1 - 0.45 * w / n);
+          o.set(P.x, P.y + Math.sin(a) * Math.abs(Math.sin(a)) * t - 0.10 * c * x + lift, P.z + x * c);
+        }, 24, 10 * n, { wrap: true, flip: sd < 0 }), null, color);
+      };
+      const root = V(sd * 0.205 * bodyX, -0.178, -0.585), tip = at(-0.030, -0.012, -0.022), knee = root.clone().lerp(tip, 0.55).add(V(0, 0.020, -0.014));
+      blade('carbon', [root, knee, tip], 0.120, 0.052, 0.0062, null);
+      blade('paint', [root, knee, tip], 0.014, 0.008, 0.0070, { slot: SLOT.accent }, 0.0012, [0.08, 0.96]); // spar line
+      const r2 = V(sd * 0.222 * bodyX, -0.232, -0.560), t2 = r2.clone().add(V(sd * 0.095, 0.004, 0.012)), e2 = t2.clone().add(V(sd * 0.012, 0.034, 0.006));
+      blade('carbon', [r2, t2, e2], 0.094, 0.040, 0.0048, null);
+      blade('paint', [t2, e2], 0.046, 0.036, 0.0052, { slot: SLOT.accent }, 0.001, [0.35, 1]);
     },
     preRender() {
       const st = ctx.state;
       if (st.fade > 0.98 && !first) return;
-      if (!first && (tick++ % (mobile ? 2 : 1))) return;
+      if (!first && (tick++ % every)) return;
       first = false;
       const r = ctx.renderer;
       ctx.rig.updateMatrixWorld(true);

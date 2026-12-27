@@ -4,8 +4,9 @@ Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma vo
 
 **Jogar (BETA):** https://frannciomar.github.io/fly-low/
 
-- Celular: toque para ligar, segure para acelerar, arraste para dirigir, solte em alta velocidade para a câmera lenta.
-- PC: Espaço / W / ↑ aceleram, A / D ou ← / → dirigem.
+- Celular: toque para ligar, segure para acelerar, arraste para pilotar (sem assistência).
+- Toque duplo rápido: liga e desliga a câmera lenta. Toque no painel: abre o menu (clima, estação, hora, trânsito, polícia, painel, tema e gráficos).
+- PC: Espaço / W / ↑ aceleram, A / D ou ← / → pilotam, S ou ↓ câmera lenta, Q qualidade gráfica.
 
 Todo o visual e o som são gerados em código (Three.js e WebAudio).
 
