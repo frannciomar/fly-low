@@ -99,7 +99,7 @@ export function create(ctx) {
   // An option was touched: the weather turns over a few real seconds, even in slow motion.
   let hurry = 0;
   const season = { height: 1, tint: [1, 1, 1], temp: 0 };
-  ctx.events.on('option', ({ key }) => { if (key !== 'transito' && key !== 'policia') hurry = 7; });
+  ctx.events.on('option', ({ key }) => { if (!['transito', 'policia', 'modo', 'idioma'].includes(key)) hurry = 7; });
 
   function applyOptions(t, r, k, p, ease) {
     const o = state.options || {}, S = SEASON[o.estacao] || SEASON.auto, C = CLIMA[o.clima];

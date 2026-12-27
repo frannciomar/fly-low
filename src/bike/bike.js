@@ -66,7 +66,7 @@ export function create(ctx) {
     const low = q === 'baixa'; // meshes and clearcoat change only on an explicit choice, never by themselves mid-ride
     if (low !== lowMesh) { lowMesh = low; mats.paint.clearcoat = mats.carbon.clearcoat = low ? 0 : 1; settle = 0.05; dirty = true; }
   }
-  events.on('quality', () => { applyQuality(); dash.qualityChanged(); });
+  events.on('quality', () => { applyQuality(); dash.qualityChanged(ctx.state.qualityDir); });
 
   // ---- panel and theme: both panels are always built, so a change is instant ----
   let pop = 0;

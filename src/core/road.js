@@ -26,9 +26,18 @@ export const route = {
   },
 };
 
+// The journey opens on a wide straight road, to feel the speed; it also closes on it, so the lap joins up.
+export const OPEN = { len: 15000, blend: 2500, half: 10 };
+const OPEN_SCALE = { curve: 0, tight: 0, hill: 0.15 };
+const smooth = (k) => { const c = Math.max(0, Math.min(1, k)); return c * c * (3 - 2 * c); };
+
 function param(s, key) {
   const r = route.at(s);
-  return r.stage.road[key] + (r.next.road[key] - r.stage.road[key]) * r.blend;
+  const v = r.stage.road[key] + (r.next.road[key] - r.stage.road[key]) * r.blend;
+  const w = ((s % TOTAL_M) + TOTAL_M) % TOTAL_M;
+  const k = Math.min(smooth((w - OPEN.len) / OPEN.blend), smooth((TOTAL_M - w) / OPEN.blend)); // 0 = open straight
+  if (key === 'half') return OPEN.half + (v - OPEN.half) * k;
+  return v * (OPEN_SCALE[key] + (1 - OPEN_SCALE[key]) * k);
 }
 
 const TAU = Math.PI * 2;

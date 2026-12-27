@@ -2,11 +2,11 @@ import * as THREE from 'three';
 import { road, route } from './core/road.js';
 import { createGame, createEvents } from './core/game.js';
 import { AUTHOR } from './config.js';
+import { tr } from './core/i18n.js';
 
 const canvas = document.getElementById('view');
 const title = document.getElementById('title');
 const curtain = document.getElementById('curtain');
-title.textContent = `Um game de ${AUTHOR}`;
 
 const mobile = matchMedia('(pointer: coarse)').matches || Math.min(innerWidth, innerHeight) < 600;
 const renderer = new THREE.WebGLRenderer({ canvas, antialias: true, powerPreference: 'high-performance' });
@@ -29,6 +29,9 @@ const ctx = {
   quality: { mobile }, width: 1, height: 1, portrait: true, time: 0,
 };
 window.__ctx = ctx;
+const credit = () => { title.textContent = `${tr(game.state.options.idioma, 'Um game de')} ${AUTHOR}`; };
+events.on('option', credit);
+credit();
 
 // Each module is independent: a failure in one must not black out the game.
 const modules = [];

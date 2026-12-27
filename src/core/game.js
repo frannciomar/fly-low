@@ -11,6 +11,8 @@ export const CRASH = { black: 5.2, end: 6.4, timeScale: 0.06 };
 const OPTIONS_KEY = 'flylow.options.v1';
 // Gameplay options, changed on the panel while in slow motion. First value = follow the journey.
 export const OPTIONS = {
+  modo: ['esportivo', 'urbano'],
+  idioma: ['pt', 'en', 'es'],
   clima: ['auto', 'limpo', 'nublado', 'chuva', 'tempestade', 'neblina', 'neve'],
   estacao: ['auto', 'primavera', 'verao', 'outono', 'inverno'],
   hora: ['auto', 'amanhecer', 'dia', 'entardecer', 'noite'],
@@ -21,6 +23,7 @@ export const OPTIONS = {
   tema: ['samurai', 'carbono', 'heritage', 'sakura', 'aurora', 'perola'],
 };
 const HOURS = { amanhecer: 6.1, dia: 12.5, entardecer: 17.9, noite: 23 };
+const URBAN = 120 / 3.6; // speed limit of the urban mode, m/s
 const GRIP = 28; // m/s² of cornering the tyres can give (arcade tyres, no riding aids)
 
 export function createEvents() {
@@ -32,7 +35,11 @@ export function createEvents() {
 }
 
 function load() {
-  try { return JSON.parse(localStorage.getItem(SAVE_KEY)) || null; } catch { return null; }
+  try {
+    const d = JSON.parse(localStorage.getItem(SAVE_KEY)) || null;
+    // saves from before the opening straight go back to the start once, keeping the record
+    return d && d.v !== 2 ? { best: d.best } : d;
+  } catch { return null; }
 }
 
 export function createGame(canvas, events) {
@@ -58,15 +65,16 @@ export function createGame(canvas, events) {
   let savedOptions = null;
   try { savedOptions = JSON.parse(localStorage.getItem(OPTIONS_KEY)); } catch { /* none */ }
   state.options = Object.fromEntries(Object.entries(OPTIONS).map(([k, v]) => [k, v.includes(savedOptions?.[k]) ? savedOptions[k] : v[0]]));
+  state.options.modo = 'esportivo'; // every session starts with the full engine
   let clockShift = 0;
 
-  function cycleOption(key) {
-    if (key === 'quality') return cycleQuality();
+  function cycleOption(key, dir = 1) {
+    if (key === 'quality') return cycleQuality(dir);
     const list = OPTIONS[key];
     if (!list) return;
-    state.options[key] = list[(list.indexOf(state.options[key]) + 1) % list.length];
+    state.options[key] = list[(list.indexOf(state.options[key]) + dir + list.length) % list.length];
     try { localStorage.setItem(OPTIONS_KEY, JSON.stringify(state.options)); } catch { /* private mode */ }
-    events.emit('option', { key, value: state.options[key] });
+    events.emit('option', { key, value: state.options[key], dir });
   }
 
   function toggleSlow() {
@@ -75,9 +83,10 @@ export function createGame(canvas, events) {
     events.emit('slowmo', state.slowOn);
   }
 
-  function cycleQuality() {
-    state.quality = QUALITIES[(QUALITIES.indexOf(state.quality) + 1) % QUALITIES.length];
+  function cycleQuality(dir = 1) {
+    state.quality = QUALITIES[(QUALITIES.indexOf(state.quality) + dir + QUALITIES.length) % QUALITIES.length];
     try { localStorage.setItem(QUALITY_KEY, state.quality); } catch { /* private mode */ }
+    state.qualityDir = dir;
     events.emit('quality', state.quality);
   }
 
@@ -87,10 +96,11 @@ export function createGame(canvas, events) {
 
   let anchorX = 0, pointer = false, keyL = false, keyR = false, keyT = false, saveT = 0;
   let downAt = 0, downX = 0, downY = 0, lastTap = -1e9;
+  let choice = null; // finger resting on a menu option: it changes when the finger lifts
 
   function save() {
     try {
-      localStorage.setItem(SAVE_KEY, JSON.stringify({ s: state.s, lives: state.lives, odometer: state.odometer, best: state.best }));
+      localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 2, s: state.s, lives: state.lives, odometer: state.odometer, best: state.best }));
     } catch { /* private mode */ }
   }
 
@@ -108,7 +118,7 @@ export function createGame(canvas, events) {
       events.emit('userGesture'); lastTap = -1e9;
       if (hit === 'panel') state.menuOpen = true;
       else if (hit === 'close') state.menuOpen = false;
-      else if (state.menuOpen) cycleOption(hit);
+      else if (state.menuOpen && hit !== 'menu') { choice = { key: hit, id: e.pointerId, x: e.clientX }; canvas.setPointerCapture?.(e.pointerId); }
       return;
     }
     // with the panel open, a tap elsewhere only closes it (a double tap still leaves slow motion)
@@ -129,6 +139,11 @@ export function createGame(canvas, events) {
     state.steer = d;
   });
   const up = (e) => {
+    if (choice && e.pointerId === choice.id) {
+      // tap or slide to the left: next; slide to the right: back one
+      if (e.type === 'pointerup') cycleOption(choice.key, e.clientX - choice.x > 30 ? -1 : 1);
+      choice = null; return;
+    }
     if (pointer && e.type === 'pointerup' && e.timeStamp - downAt < 220 && Math.hypot(e.clientX - downX, e.clientY - downY) < 14) lastTap = e.timeStamp;
     pointer = false; state.steer = 0;
   };
@@ -138,6 +153,7 @@ export function createGame(canvas, events) {
 
   const key = (e, v) => {
     if (e.code === 'KeyQ') { if (v && !e.repeat) cycleQuality(); return; }
+    if (e.code === 'KeyM') { if (v && !e.repeat) cycleOption('modo'); return; }
     if (e.code === 'KeyS' || e.code === 'ArrowDown') { if (v && !e.repeat) toggleSlow(); e.preventDefault(); return; }
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keyL = v;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keyR = v;
@@ -204,7 +220,9 @@ export function createGame(canvas, events) {
 
     if (state.phase === 'riding') {
       const v = state.speed;
-      if (throttle) state.speed += 17 * (1 - Math.pow(v / VMAX, 2)) * sdt;
+      const urban = state.options.modo === 'urbano';
+      if (urban && v > URBAN + 0.3) state.speed = Math.max(URBAN, v - (9 + (v - URBAN) * 0.12) * sdt); // strong engine braking down to the limit
+      else if (throttle) state.speed = urban ? Math.min(URBAN, v + 9 * sdt) : v + 17 * (1 - Math.pow(v / VMAX, 2)) * sdt;
       else state.speed = Math.max(0, v - (2.5 + v * 0.06) * sdt);
       const curv = road.curvature(state.s);
       const grip = Math.min(1, state.speed / 12);
