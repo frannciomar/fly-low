@@ -2,6 +2,10 @@
 import * as THREE from 'three';
 
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+let covered = () => false, spans = () => null; // roads under rock or decks: from the world module when it offers them
+import('../world/biomes.js').then((m) => { if (m.tunnelSpan) covered = (id, s) => !!m.tunnelSpan(id, s, 30); }).catch(() => {});
+import('../world/spans.js').then((m) => { if (m.spansAt) spans = m.spansAt; }).catch(() => {});
+export const inTunnel = (id, s) => covered(id, s);
 const METRO = new Set(['metro_ny', 'paris', 'japan', 'coast_rio']);
 const _f = new THREE.Vector3(), _q = new THREE.Quaternion(), _e = new THREE.Euler(), _t = new THREE.Vector3(), _u = new THREE.Vector3(0, 0, -1);
 
@@ -35,7 +39,11 @@ export function createHelis(ctx, effects) {
       const a = city ? 8 : 14;
       rel = 50 + Math.sin(t * 0.27) * 10; lat = h.side * (a + Math.sin(t * 0.5) * 2.5); up = (city ? 17 : 12) + Math.sin(t * 0.35) * 2.5;
     }
-    spring(h, 'rel', 'vr', rel, w, 45, dt); spring(h, 'lat', 'vl', lat, w, 22, dt); spring(h, 'h', 'vh', up, w, 18, dt);
+    // a tunnel ahead: it climbs away over the mountain and waits for the rider on the other side; decks over the avenue are flown over
+    const id = route.at(state.s + Math.max(0, h.rel)).stage.biome, here = state.s + h.rel, roof = covered(id, here) || covered(id, here + 110) || covered(id, state.s) || covered(id, state.s + 60);
+    h.roof = roof; if (roof) up = 78; else for (let k = -1; k < 3; k++) if (spans(id, Math.floor(here / 96) + k)?.length) up = Math.max(up, 27);
+    if (!h.gone) h.vis = clamp(h.vis + (roof && h.h > 24 ? -real : real) * 1.2, 0, 1);
+    spring(h, 'rel', 'vr', rel, w, 45, dt); spring(h, 'lat', 'vl', lat, w, 22, dt); spring(h, 'h', 'vh', up, h.roof ? 1.3 : w, h.roof ? 38 : 18, dt);
     const s = state.s + h.rel;
     // smoothed path: a helicopter does not follow every kink, but it must clear the hill below
     const x = (road.x(s - 28) + road.x(s) * 2 + road.x(s + 28)) / 4, y = Math.max(road.y(s), (road.y(s - 45) + road.y(s + 45)) / 2);
@@ -71,7 +79,7 @@ export function createHelis(ctx, effects) {
     fly(cop, dt, real); fly(tv, dt, real);
 
     // searchlight sweeps the asphalt ahead of the rider
-    const want = cop.active && !cop.leaving && ctx.night > 0.35 && cop.rel > 10 ? 1 : 0;
+    const want = cop.active && !cop.leaving && ctx.night > 0.35 && cop.rel > 10 && !cop.roof ? 1 : 0;
     beam.on += (want - beam.on) * Math.min(1, dt * 2);
     spot += dt;
     const bs = state.s + 17 + Math.sin(spot * 0.8) * 7, bl = state.x + Math.sin(spot * 1.15) * 2.6;

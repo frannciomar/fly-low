@@ -1,6 +1,6 @@
 // Rider state machine, controls, arcade physics, lives and save.
 import { MAX_LIVES } from '../config.js';
-import { road, route } from './road.js';
+import { road, route, OPEN } from './road.js';
 
 const SAVE_KEY = 'flylow.save.v1';
 const QUALITY_KEY = 'flylow.quality.v1';
@@ -11,7 +11,6 @@ export const CRASH = { black: 5.2, end: 6.4, timeScale: 0.06 };
 const OPTIONS_KEY = 'flylow.options.v1';
 // Gameplay options, changed on the panel while in slow motion. First value = follow the journey.
 export const OPTIONS = {
-  modo: ['esportivo', 'urbano'],
   idioma: ['pt', 'en', 'es'],
   clima: ['auto', 'limpo', 'nublado', 'chuva', 'tempestade', 'neblina', 'neve'],
   estacao: ['auto', 'primavera', 'verao', 'outono', 'inverno'],
@@ -22,8 +21,8 @@ export const OPTIONS = {
   painel: ['digital', 'classico'],
   tema: ['samurai', 'carbono', 'heritage', 'sakura', 'aurora', 'perola'],
 };
+const SCENE_KEY = 'flylow.scene.v1';
 const HOURS = { amanhecer: 6.1, dia: 12.5, entardecer: 17.9, noite: 23 };
-const URBAN = 120 / 3.6; // speed limit of the urban mode, m/s
 const GRIP = 28; // m/s² of cornering the tyres can give (arcade tyres, no riding aids)
 
 export function createEvents() {
@@ -65,15 +64,61 @@ export function createGame(canvas, events) {
   let savedOptions = null;
   try { savedOptions = JSON.parse(localStorage.getItem(OPTIONS_KEY)); } catch { /* none */ }
   state.options = Object.fromEntries(Object.entries(OPTIONS).map(([k, v]) => [k, v.includes(savedOptions?.[k]) ? savedOptions[k] : v[0]]));
-  state.options.modo = 'esportivo'; // every session starts with the full engine
   let clockShift = 0;
+
+  // Every departure from the start line has its own weather, season and time of day.
+  // Weather and temperature last for the opening straight; season and the hour shift last the whole journey.
+  const picked = new Set(); // options chosen by the draw, never saved as the player's choice
+  let scene = null;
+  try { scene = JSON.parse(localStorage.getItem(SCENE_KEY)); } catch { /* none */ }
+  state.hourOffset = 0;
+  const one = (list) => list[Math.floor(Math.random() * list.length)];
+
+  function persist() {
+    const o = { ...state.options };
+    for (const k of picked) o[k] = 'auto';
+    try { localStorage.setItem(OPTIONS_KEY, JSON.stringify(o)); } catch { /* private mode */ }
+  }
+
+  function setPicked(key, value) {
+    if (!picked.has(key) && state.options[key] !== 'auto') return; // the player's own choice wins
+    picked.add(key); state.options[key] = value;
+    events.emit('option', { key, value });
+  }
+
+  function newScene() {
+    const estacao = one(['primavera', 'verao', 'outono', 'inverno'].filter((v) => v !== scene?.estacao));
+    const climas = ['auto', 'limpo', 'nublado', 'chuva', 'tempestade', 'neblina', 'neve'].filter((v) => v !== scene?.clima && (v !== 'neve' || estacao === 'inverno'));
+    const clima = one(climas);
+    const hourOffset = one([0, 6, 12, 18].filter((v) => v !== scene?.hourOffset));
+    const temperatura = clima === 'neve' ? one([-10, 0]) : estacao === 'inverno' ? one([0, 15]) : estacao === 'verao' ? one([25, 40]) : one([15, 25]);
+    scene = { estacao, clima, hourOffset, temperatura };
+    try { localStorage.setItem(SCENE_KEY, JSON.stringify(scene)); } catch { /* private mode */ }
+    applyScene(true);
+  }
+
+  function applyScene(opening) {
+    if (!scene) return;
+    state.hourOffset = scene.hourOffset || 0;
+    setPicked('estacao', scene.estacao);
+    if (opening) { setPicked('clima', scene.clima); setPicked('temperatura', scene.temperatura); }
+  }
+
+  function endOpening() { // past the opening straight the weather follows the journey again
+    for (const k of ['clima', 'temperatura']) {
+      if (!picked.delete(k)) continue;
+      state.options[k] = 'auto';
+      events.emit('option', { key: k, value: 'auto' });
+    }
+  }
 
   function cycleOption(key, dir = 1) {
     if (key === 'quality') return cycleQuality(dir);
     const list = OPTIONS[key];
     if (!list) return;
     state.options[key] = list[(list.indexOf(state.options[key]) + dir + list.length) % list.length];
-    try { localStorage.setItem(OPTIONS_KEY, JSON.stringify(state.options)); } catch { /* private mode */ }
+    picked.delete(key);
+    persist();
     events.emit('option', { key, value: state.options[key], dir });
   }
 
@@ -91,6 +136,7 @@ export function createGame(canvas, events) {
   }
 
   if (local && q.has('km')) state.s = +q.get('km') * 1000; // dev only
+  if (state.s < 200) newScene(); else applyScene(state.s < OPEN.len);
   const auto = local && q.has('auto');
   if (auto) { state.phase = 'riding'; state.fade = 0; state.speed = 30; } // dev only: skip the intro
 
@@ -153,7 +199,6 @@ export function createGame(canvas, events) {
 
   const key = (e, v) => {
     if (e.code === 'KeyQ') { if (v && !e.repeat) cycleQuality(); return; }
-    if (e.code === 'KeyM') { if (v && !e.repeat) cycleOption('modo'); return; }
     if (e.code === 'KeyS' || e.code === 'ArrowDown') { if (v && !e.repeat) toggleSlow(); e.preventDefault(); return; }
     if (['ArrowLeft', 'KeyA'].includes(e.code)) keyL = v;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keyR = v;
@@ -169,7 +214,7 @@ export function createGame(canvas, events) {
 
   function crash(cause = 'road') {
     if (state.phase !== 'riding' || state.invulnerable > 0) return;
-    state.lives -= 1;
+    state.lives -= cause === 'side' || cause === 'offroad' ? 0.5 : 1; // a side hit costs half a life
     state.gameOver = state.lives <= 0;
     state.best = Math.max(state.best, state.odometer);
     setPhase('crash');
@@ -180,8 +225,9 @@ export function createGame(canvas, events) {
   function respawn() {
     if (state.gameOver) { // no checkpoint in the demo: the journey restarts
       state.s = 0; state.odometer = 0; state.lives = MAX_LIVES; state.gameOver = false;
+      newScene();
     }
-    state.x = road.halfWidth(state.s) / 2;
+    state.x = road.halfWidth(state.s) / 4;
     state.speed = 0; state.lean = 0; state.heading = 0; state.turn = 0; state.invulnerable = 3;
     setPhase('idle');
     save();
@@ -196,7 +242,7 @@ export function createGame(canvas, events) {
       pointer = true;
       // dev autopilot: asks for the cornering the road needs plus a correction towards the lane
       const vx = state.speed * Math.sin(state.heading);
-      const need = road.curvature(state.s + state.speed * 0.2) * state.speed * state.speed + (road.halfWidth(state.s) / 2 - state.x) * 3 - vx * 3.5;
+      const need = road.curvature(state.s + state.speed * 0.2) * state.speed * state.speed + (road.halfWidth(state.s) / 4 - state.x) * 3 - vx * 3.5;
       const u = Math.max(-1, Math.min(1, need / GRIP));
       state.steer = Math.sign(u) * Math.pow(Math.abs(u), 1 / 1.4);
       if (state.speed > 45) pointer = false;
@@ -220,9 +266,7 @@ export function createGame(canvas, events) {
 
     if (state.phase === 'riding') {
       const v = state.speed;
-      const urban = state.options.modo === 'urbano';
-      if (urban && v > URBAN + 0.3) state.speed = Math.max(URBAN, v - (9 + (v - URBAN) * 0.12) * sdt); // strong engine braking down to the limit
-      else if (throttle) state.speed = urban ? Math.min(URBAN, v + 9 * sdt) : v + 17 * (1 - Math.pow(v / VMAX, 2)) * sdt;
+      if (throttle) state.speed += 17 * (1 - Math.pow(v / VMAX, 2)) * sdt;
       else state.speed = Math.max(0, v - (2.5 + v * 0.06) * sdt);
       const curv = road.curvature(state.s);
       const grip = Math.min(1, state.speed / 12);
@@ -251,7 +295,9 @@ export function createGame(canvas, events) {
     } else if (state.phase === 'crash') {
       // the wreck keeps sliding forward in extreme slow motion
       state.speed = Math.max(0, state.speed - 14 * sdt);
-      state.s += state.speed * sdt;
+      // head-on or rear-end: the bike stops against the frozen vehicle instead of sliding through it
+      const side = state.crashCause === 'side' || state.crashCause === 'offroad';
+      state.s += state.speed * sdt * (side ? 1 : Math.exp(-state.phaseT * 8));
     } else {
       state.lean += (0 - state.lean) * Math.min(1, dt * 4);
     }
@@ -269,10 +315,11 @@ export function createGame(canvas, events) {
     state.invulnerable = Math.max(0, state.invulnerable - sdt);
     // a chosen time of day is reached by sweeping the sky, not by jumping
     const base = route.clock(state.s), want = HOURS[state.options.hora];
-    let shift = want === undefined ? 0 : (((want - base) % 24) + 36) % 24 - 12;
+    let shift = want === undefined ? 0 : (((want - base - state.hourOffset) % 24) + 36) % 24 - 12;
     let gap = (((shift - clockShift) % 24) + 36) % 24 - 12;
     clockShift += Math.sign(gap) * Math.min(Math.abs(gap), dt * 6);
-    state.clock = base + clockShift;
+    if (picked.size && state.s > OPEN.len && state.s < route.total - OPEN.blend) endOpening();
+    state.clock = base + state.hourOffset + clockShift;
     state.day = state.clock >= 24 ? 2 : 1;
 
     // screen fade: 1 = black

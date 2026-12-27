@@ -51,7 +51,7 @@ export function create(ctx) {
   const dprCap = () => window.devicePixelRatio || 1;
   let auto = !(state.quality in FIXED);
   const post = createPost(renderer, mobile, auto ? AUTO_START : FIXED[state.quality]);
-  const gfx = ctx.gfx = { tier: 0, level: 2 }; // level 2 high, 1 medium, 0 low: for every module
+  const gfx = ctx.gfx = { tier: 0, level: 2, post }; // level 2 high, 1 medium, 0 low: for every module
   const precip = createPrecip(scene, noise), bolt = createBolt(scene);
 
   const sun = new THREE.DirectionalLight(0xffffff, 1);
@@ -80,26 +80,38 @@ export function create(ctx) {
     auto = !(q in FIXED); warm = 0; settle = 0; retry = 12; slow = good = 0;
     applyTier(auto ? AUTO_START : FIXED[q]);
   });
-  const FORWARD = 46;
+  const FORWARD = 46, sr = new THREE.Vector3(), su = new THREE.Vector3();
   function aimShadow(half, depth, bias, normalBias, ahead) {
     const c = sun.shadow.camera;
     c.left = c.bottom = -half; c.right = c.top = half; c.near = 1; c.far = depth * 2;
     c.updateProjectionMatrix();
     sun.shadow.bias = bias; sun.shadow.normalBias = normalBias;
-    sun.target.position.set(rig.position.x, rig.position.y, rig.position.z - ahead);
-    sun.position.copy(ctx.sunDir).multiplyScalar(depth).add(sun.target.position);
+    // Locked to the texels of a map fixed to the road, so that edges do not crawl as we ride.
+    const d = ctx.sunDir, t = sun.target.position, texel = (2 * half) / sun.shadow.mapSize.x;
+    t.set(rig.position.x, rig.position.y, rig.position.z - ahead);
+    sr.set(d.z, 0, -d.x).normalize(); su.crossVectors(d, sr);
+    if (ahead > 5) {
+      t.z -= state.s;
+      const a = t.dot(sr), b = t.dot(su);
+      t.addScaledVector(sr, Math.round(a / texel) * texel - a).addScaledVector(su, Math.round(b / texel) * texel - b);
+      t.z += state.s;
+    }
+    sun.position.copy(d).multiplyScalar(depth).add(t);
     sun.target.updateMatrixWorld(); sun.updateMatrixWorld();
     renderer.shadowMap.needsUpdate = true;
   }
 
   // ---- weather -------------------------------------------------------------------------
   let first = true, showers = 0, wetInit = false, flash = 0, nextFlash = 3, clock = 0, city = 0;
-  let sky = 0, cloudShadow = 1, impact = 0;
+  let sky = 0, cloudShadow = 1, impact = 0, heat = 1;
 
   // An option was touched: the weather turns over a few real seconds, even in slow motion.
-  let hurry = 0;
+  let hurry = 0, drift = 0;
   const season = { height: 1, tint: [1, 1, 1], temp: 0 };
-  ctx.events.on('option', ({ key }) => { if (!['transito', 'policia', 'modo', 'idioma'].includes(key)) hurry = 7; });
+  ctx.events.on('option', ({ key }) => { if (['transito', 'policia', 'modo', 'idioma', 'painel', 'tema'].includes(key)) return;
+    // changed by the journey itself (the end of the opening straight): the weather turns like weather does
+    if (state.phase === 'riding' && !state.menuOpen && !state.slowOn) drift = 24; else { hurry = 7; drift = 0; }
+  });
 
   function applyOptions(t, r, k, p, ease) {
     const o = state.options || {}, S = SEASON[o.estacao] || SEASON.auto, C = CLIMA[o.clima];
@@ -141,7 +153,9 @@ export function create(ctx) {
       aurora: w('aurora') * (0.65 + 0.35 * noise1(clock / 25)),
     };
     hurry = Math.max(0, hurry - realDt);
-    const wdt = hurry > 0 ? Math.max(dt, realDt) : dt, q = first ? 1 : 1 - Math.exp(-wdt * (hurry > 0 ? 0.9 : 0.5));
+    drift = Math.max(0, drift - dt);
+    const pace = hurry > 0 ? 0.9 : drift > 0 ? 0.02 + 0.24 * smooth(24, 14, drift) : 0.5;
+    const wdt = hurry > 0 ? Math.max(dt, realDt) : dt, q = first ? 1 : 1 - Math.exp(-wdt * pace);
     applyOptions(target, r, k, p, q);
     for (const key in target) weather[key] = (weather[key] || 0) + (target[key] - (weather[key] || 0)) * q;
     if (!wetInit) { weather.wetness = weather.rain > 0.05 ? 0.9 : 0; wetInit = true; }
@@ -188,9 +202,10 @@ export function create(ctx) {
   let lastClock = state.clock, envT = 0, envElev = 9, envCloud = 9, envAmb = 1, envPending = 1;
 
   ctx.events.on('crash', () => { impact = 1; });
-  ctx.events.on('respawn', () => { first = true; });
+  ctx.events.on('respawn', () => { first = true; post.blink(); });
 
   function update(_, dt, realDt) {
+    params.dt = realDt;
     clock += dt;
     impact = Math.max(0, impact - realDt * 1.6);
     updateWeather(dt, realDt);
@@ -199,14 +214,17 @@ export function create(ctx) {
     const gap = noise1(state.s / 420 + clock / 60);
     cloudShadow = 1 - 0.55 * smooth(0.12, 0.45, weather.cloud) * smooth(0.45, 0.75, gap);
 
-    const fresh = light.update(state.clock, weather, city, cloudShadow, flash, season, first);
+    const fresh = light.update(state.clock, weather, city, cloudShadow, flash * (1 - 0.85 * (weather.shelter || 0)), season, first); // a strike hardly reaches inside a tunnel
     if (fresh) dome.upload(L.bakeGain);
 
     const u = dome.uniforms;
     u.uGain.value = L.gain / L.bakeGain;
-    u.uCover.value = weather.cloud; u.uDark.value = L.dark;
+    u.uCover.value = weather.cloud + 0.2 * Math.max(weather.rain, weather.snow); // no blue holes in a downpour
+    u.uVeil.value = 0.45 * weather.snow + 0.18 * weather.rain + 0.02 * weather.storm;
+    u.uDark.value = L.dark;
     u.uCirrus.value = 0.25 + 0.5 * noise1(state.s / 9000 + 1.2);
-    u.uStars.value = L.stars; u.uAurora.value = weather.aurora * L.night;
+    u.uStars.value = L.stars * (1.15 - 0.75 * city); // city glow drowns the faint ones
+    u.uAurora.value = weather.aurora * L.night;
     u.uTime.value = clock; u.uFlash.value = flash; u.uStorm.value = smooth(0.05, 0.85, weather.storm); u.uRain.value = weather.rain;
     u.uBolt.value.set(boltDir.x, boltDir.y, boltDir.z, flash); u.uEyeY.value = rig.position.y;
     u.uFrame.value = (u.uFrame.value + 1) % 32;
@@ -221,7 +239,8 @@ export function create(ctx) {
     const f = fogData, set = (i, c, w) => { f[i] = c[0]; f[i + 1] = c[1]; f[i + 2] = c[2]; f[i + 3] = w; };
     set(0, L.toward, L.haze); set(4, L.side, L.mist); set(8, L.anti, 1 / MIST_H);
     set(12, L.isMoon && L.sunElev < -0.17 ? L.moonDir : L.sunDir, 1); set(16, L.glow, 24);
-    f[20] = smooth(0.15, 0.7, Math.max(weather.rain, weather.storm, weather.snow));
+    f[20] = smooth(0.15, 0.7, Math.max(weather.rain, weather.storm, weather.snow, weather.fog * 1.3 - 0.2));
+    f[21] = 0.55 * smooth(0.6, 0.95, weather.cloud) * (1 - 0.6 * smooth(0.4, 1, weather.fog));
     setC(scene.fog.color, L.side);
     scene.fog.density = L.haze * 1.3 + L.mist * 0.4;
 
@@ -241,7 +260,7 @@ export function create(ctx) {
     // rain, snow and mist catch the horizon light and, in the dark, headlights and the city
     const base = (L.side[0] + L.side[1] + L.side[2]) / 3, glow = city * L.night * 0.24;
     fxLight.dark = Math.max(L.night, L.dark * 0.45);
-    rainCol.set(mix(base, L.side[0], 0.5) + glow, mix(base, L.side[1], 0.5) + glow * 0.62, mix(base, L.side[2], 0.5) + glow * 0.35).multiplyScalar(1.8).addScalar(0.03);
+    rainCol.set(mix(base, L.side[0], 0.5) + glow, mix(base, L.side[1], 0.5) + glow * 0.62, mix(base, L.side[2], 0.5) + glow * 0.35).multiplyScalar(mix(1.35, 2.2, L.night)).addScalar(0.03);
     rainLamp.set(0.95, 0.94, 0.90).multiplyScalar(fxLight.dark);
     const gust = noise1(clock * 0.35) * 0.65 + noise1(clock * 1.3 + 7) * 0.35;
     fxLight.wind = 0.9 + weather.rain * 1.2 + weather.storm * (1.5 + 6.5 * gust);
@@ -290,7 +309,7 @@ export function create(ctx) {
 
   // ---- render ----------------------------------------------------------------------------
   const size = new THREE.Vector2(), vp = new THREE.Vector2(0.5, 0.55), sunUv = new THREE.Vector2(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
-  const params = { slow: 0, rays: 0, sunUv, near: NEAR, far: 6000, vp };
+  const params = { slow: 0, rays: 0, sunUv, near: NEAR, far: 6000, vp, dt: 1 / 60, tanY: 1 };
 
   function resize() {
     renderer.getDrawingBufferSize(size);
@@ -339,15 +358,20 @@ export function create(ctx) {
       U.uTravel.value = k * 0.0085 * (1 - 0.55 * state.slowmo);
       // the last stretch towards top speed: edges smear and stretch, the road ahead stays sharp
       U.uEdge.value = 0.06 * rel * rel + 0.10 * top + 0.05 * state.slowmo + 0.25 * impact;
-      U.uHeat.value = smooth(29, 39, weather.temperature || 0) * (1 - weather.rain) * (1 - weather.cloud * 0.5) * (1 - 0.7 * L.night);
+      heat += ((weather.shelter > 0 ? 0 : 1) - heat) * Math.min(1, params.dt * 5); // no hot air over a road in the shade
+      U.uHeat.value = (heat < 0.01 ? 0 : heat) * smooth(29, 39, weather.temperature || 0) * (1 - weather.rain) * (1 - weather.cloud * 0.5) * (1 - 0.7 * L.night);
       U.uWarp.value = 0.07 * top * (1 - 0.8 * state.slowmo) * (1 + 0.12 * Math.sin(ctx.time * 31)) + 0.02 * rel;
       U.uImpact.value = impact;
+      // how bright the picture wants to be: a night stays a night, a gloomy sky stays gloomy
+      U.uKey.value = mix(mix(0.20, 0.15, L.dark), 0.058 + 0.02 * city, L.night);
+      params.tanY = Math.tan(camera.fov * Math.PI / 360);
       U.uTime.value = ctx.time % 100;
       U.uDark.value = L.night;
       const c = L.sunCol, mc = Math.max(c[0], c[1], c[2], 1e-3);
       U.uRayCol.value.set(c[0] / mc, c[1] / mc, c[2] / mc);
       post.composite(params);
       renderer.autoClear = false;
+      precip.air(renderer, camera, post.target, post.uniforms, NEAR, frames < 3);
       precip.beads.render(renderer, camera, post.target, weather, state.slowmo, gfx.level, NEAR, camera.far, frames < 3);
 
       // cockpit, sharp, straight to the canvas

@@ -1,6 +1,7 @@
 // Two working rear-view mirrors sharing one low-res, rear-facing render of layer 0.
 import * as THREE from 'three';
-import { V, lerp, grid, sweep, Batch } from './geo.js';
+import { V, lerp, grid, blob, Batch } from './geo.js';
+import { cheekPoint } from './chassis.js';
 import { SLOT } from './themes.js';
 
 const W = 0.066, H = 0.036; // half sizes of the glass
@@ -60,17 +61,22 @@ export function createMirrors(ctx, mats) {
       const blade = (key, pts, c0, c1, th, color, lift = 0, cut = [0, 1]) => { // lens section swept through pts, chord along Z
         const n = pts.length - 1, P = V(0, 0, 0);
         b.add(key, grid((u, v, o) => {
-          const w = lerp(cut[0], cut[1], v) * n, i = Math.min(n - 1, Math.floor(w)); P.lerpVectors(pts[i], pts[i + 1], w - i);
+          const w = lerp(cut[0], cut[1], v) * n, i = Math.max(0, Math.min(n - 1, Math.floor(w))); P.lerpVectors(pts[i], pts[i + 1], w - i);
           const a = u * Math.PI * 2, x = Math.cos(a), c = lerp(c0, c1, w / n) / 2, t = th * (1 - 0.45 * w / n);
           o.set(P.x, P.y + Math.sin(a) * Math.abs(Math.sin(a)) * t - 0.10 * c * x + lift, P.z + x * c);
         }, 24, 10 * n, { wrap: true, flip: sd < 0 }), null, color);
       };
-      const root = V(sd * 0.205 * bodyX, -0.178, -0.585), tip = at(-0.030, -0.012, -0.022), knee = root.clone().lerp(tip, 0.55).add(V(0, 0.020, -0.014));
-      blade('carbon', [root, knee, tip], 0.120, 0.052, 0.0062, null);
-      blade('paint', [root, knee, tip], 0.014, 0.008, 0.0070, { slot: SLOT.accent }, 0.0012, [0.08, 0.96]); // spar line
-      const r2 = V(sd * 0.222 * bodyX, -0.232, -0.560), t2 = r2.clone().add(V(sd * 0.095, 0.004, 0.012)), e2 = t2.clone().add(V(sd * 0.012, 0.034, 0.006));
-      blade('carbon', [r2, t2, e2], 0.094, 0.040, 0.0048, null);
-      blade('paint', [t2, e2], 0.046, 0.036, 0.0052, { slot: SLOT.accent }, 0.001, [0.35, 1]);
+      const P = (q, w) => { const p = cheekPoint(sd, q, w, V(0, 0, 0)); p.x *= bodyX; return p; };
+      // stem: grows out of a rubber boot on the shoulder of the fairing and ends behind the glass
+      const wide = head.position.x * sd > 0.32, foot = P(0.93, 0.16), root = foot.clone().add(V(-sd * 0.006, -0.012, 0)), tip = at(wide ? -0.038 : 0.004, -0.010, -0.020);
+      const knee = root.clone().lerp(tip, 0.42).add(V(0, wide ? 0.026 : 0.008, -0.012)), k2 = root.clone().lerp(tip, 0.75).add(V(0, wide ? 0.020 : 0.004, -0.008));
+      blade('carbon', [root, knee, k2, tip], 0.062, 0.034, 0.0085, null);
+      blade('paint', [root, knee, k2, tip], 0.010, 0.007, 0.0092, { slot: SLOT.accent }, 0.0010, [0.14, 0.97]); // spar line
+      b.add('rubber', blob(0.013, 0.0075, 0.035, { n: 2.4, m: 3 }), { p: [foot.x, foot.y - 0.003, foot.z], r: [0.15, 0, -sd * 0.5] }, 0x131416);
+      // downforce winglet, entirely outside the skin, with an upturned coloured endplate
+      const w0 = P(0.86, 0.50).add(V(-sd * 0.016, 0, 0)), w1 = w0.clone().add(V(sd * 0.070, -0.004, 0.016)), w2 = w1.clone().add(V(sd * 0.024, 0.006, 0.006)), w3 = w2.clone().add(V(sd * 0.008, 0.034, 0.004));
+      blade('carbon', [w0, w1, w2], 0.092, 0.060, 0.0050, null);
+      blade('paint', [w2, w3], 0.060, 0.050, 0.0056, { slot: SLOT.accent }, 0.0006, [-0.06, 1.04]);
     },
     preRender() {
       const st = ctx.state;

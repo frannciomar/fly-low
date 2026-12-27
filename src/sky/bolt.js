@@ -22,7 +22,7 @@ export function createBolt(scene) {
         vec3 p = mix(a.xyz, b.xyz, position.y);
         vec2 d = b.xy / -b.z - a.xy / -a.z; float l = length(d);
         vec2 n = l > 1e-6 ? vec2(-d.y, d.x) / l : vec2(1.0, 0.0);
-        p.xy += n * (position.x - 0.5) * (-p.z * 0.0085 * iA.w);
+        p.xy += n * (position.x - 0.5) * (-p.z * (0.010 + 0.006 * iA.w) * sqrt(iA.w));
         vX = position.x * 2.0 - 1.0; vO = iB.w;
         vI = iA.w * smoothstep(uTop, uTop * 0.72, mix(iA.y, iB.y, position.y));
         gl_Position = projectionMatrix * vec4(p, 1.0);
@@ -31,7 +31,7 @@ export function createBolt(scene) {
       varying float vX, vI, vO; uniform float uGain, uReach;
       void main() {
         float x = abs(vX);
-        float core = smoothstep(0.16, 0.05, x) * 26.0 + pow(1.0 - x, 3.0) * 1.3;
+        float core = smoothstep(0.30, 0.06, x) * 22.0 + pow(1.0 - x, 3.0) * 1.6;
         gl_FragColor = vec4(vec3(0.72, 0.82, 1.0) * core * vI * uGain * step(vO, uReach), 1.0);
       }`,
   }));

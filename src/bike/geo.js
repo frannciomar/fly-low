@@ -151,6 +151,18 @@ export function roundRectPts(w, h, r, k = 6, taper = 0) {
   return out;
 }
 
+/** Round moulding along a closed flat outline (metres, z = height). Normals come from the outline, so tight corners never cross. */
+export function loopTube(pts, r, z = 0, rad = 8) {
+  const n = pts.length;
+  return grid((u, v, o) => {
+    const i = Math.round(u * n) % n, a = pts[(i + n - 1) % n], p = pts[i], b = pts[(i + 1) % n], t = v * Math.PI * 2;
+    let ax = p[0] - a[0], ay = p[1] - a[1], bx = b[0] - p[0], by = b[1] - p[1]; const la = Math.hypot(ax, ay), lb = Math.hypot(bx, by);
+    // the shorter side of a corner point is the arc: it knows the curvature, the long straight does not
+    ax /= la; ay /= la; bx /= lb; by /= lb; let tx = ax + bx, ty = ay + by; const l = Math.hypot(tx, ty); tx /= l; ty /= l;
+    o.set(p[0] + ty * Math.cos(t) * r, p[1] - tx * Math.cos(t) * r, z + Math.sin(t) * r);
+  }, n, rad, { wrap: true });
+}
+
 // smooth normals across shallow edges, keep hard ones (indexed output)
 function creased(g, angle) {
   g = g.index ? g.toNonIndexed() : g;
@@ -179,7 +191,7 @@ const white = new THREE.Color(1, 1, 1);
 function prep(g, m, color, uvScale) {
   g = g.clone();
   if (!g.index) g.setIndex([...Array(g.attributes.position.count).keys()]);
-  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'slot', 'frag', 'fragV'].includes(k)) g.deleteAttribute(k);
+  for (const k of Object.keys(g.attributes)) if (!['position', 'normal', 'uv', 'color', 'slot', 'frag', 'fragV', 'fragE'].includes(k)) g.deleteAttribute(k);
   if (uvScale) { const u = g.attributes.uv; for (let i = 0; i < u.count; i++) u.setXY(i, u.getX(i) * uvScale[0], u.getY(i) * uvScale[1]); }
   if (m) {
     g.applyMatrix4(m);
@@ -199,7 +211,7 @@ function prep(g, m, color, uvScale) {
 export function setFrag(g, at, rel, vel, spin, fixed = false) {
   const n = g.attributes.position.count, a = new Float32Array(n * 4), b = new Float32Array(n * 4);
   for (let i = 0; i < n; i++) { a.set([...at, fixed ? 1 : 1 + rel], i * 4); b.set([...vel, spin], i * 4); }
-  g.setAttribute('frag', new THREE.BufferAttribute(a, 4)); g.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); return g;
+  g.setAttribute('frag', new THREE.BufferAttribute(a, 4)); g.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); g.setAttribute('fragE', new THREE.BufferAttribute(new Float32Array(n * 3), 3)); return g;
 }
 /** Cuts a part into `cells` jagged pieces, each with its own pivot, release time and velocity. */
 function fracture(g, { cells, rel, vel, spin, pivot }, pivots) {
@@ -212,10 +224,17 @@ function fracture(g, { cells, rel, vel, spin, pivot }, pivots) {
     for (let k = 0; k < 3; k++) { const v = ix[t * 3 + k], key = v * cells + best; let n = map.get(key); if (n === undefined) { n = from.length; from.push(v); own.push(best); map.set(key, n); } out[t * 3 + k] = n; }
   }
   const o = new THREE.BufferGeometry(); o.setIndex(new THREE.BufferAttribute(out, 1));
-  for (const [k, a] of Object.entries(g.attributes)) if (k !== 'frag' && k !== 'fragV') { const z = a.itemSize, d = new Float32Array(from.length * z); from.forEach((v, i) => { for (let j = 0; j < z; j++) d[i * z + j] = a.array[v * z + j]; }); o.setAttribute(k, new THREE.BufferAttribute(d, z)); }
+  for (const [k, a] of Object.entries(g.attributes)) if (!k.startsWith('frag')) { const z = a.itemSize, d = new Float32Array(from.length * z); from.forEach((v, i) => { for (let j = 0; j < z; j++) d[i * z + j] = a.array[v * z + j]; }); o.setAttribute(k, new THREE.BufferAttribute(d, z)); }
   const spec = sum.map(([m, n]) => { m.divideScalar(Math.max(1, n)); if (pivot) { m.copy(pivots[pivot] ||= m.clone()); } return [[m.x, m.y, m.z, 1 + rel()], [...vel(m), spin * (0.7 + 0.6 * Math.abs(Math.sin(m.x * 91)))]]; });
   const a = new Float32Array(from.length * 4), b = new Float32Array(from.length * 4); own.forEach((s, i) => { a.set(spec[s][0], i * 4); b.set(spec[s][1], i * 4); });
-  o.setAttribute('frag', new THREE.BufferAttribute(a, 4)); o.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); return o;
+  // clean break: vertices shared by two pieces move onto the plane between them once the piece is loose (never on the intact bike)
+  const e = new Float32Array(from.length * 3), users = new Map(); from.forEach((v, i) => { (users.get(v) || users.set(v, []).get(v)).push(own[i]); });
+  from.forEach((v, i) => {
+    const u = users.get(v); if (u.length < 2) return; const s = seeds[own[i]]; let t = null, bd = 1e9; c.fromBufferAttribute(p, v);
+    for (const j of u) if (j !== own[i]) { const d = seeds[j].distanceTo(c); if (d < bd) { bd = d; t = seeds[j]; } }
+    q.subVectors(t, s); const l = q.length(); if (l < 1e-6) return; q.divideScalar(l); const off = l / 2 - c.sub(s).dot(q); q.multiplyScalar(Math.max(-0.018, Math.min(0.018, off))).toArray(e, i * 3);
+  });
+  o.setAttribute('frag', new THREE.BufferAttribute(a, 4)); o.setAttribute('fragV', new THREE.BufferAttribute(b, 4)); o.setAttribute('fragE', new THREE.BufferAttribute(e, 3)); return o;
 }
 
 /** Collects parts per material and emits one mesh per material. */

@@ -57,17 +57,19 @@ const _a = new THREE.Vector3(), _b = new THREE.Vector3(), _d = new THREE.Vector3
 
 // Accumulates coloured primitives in one geometry. glow > 0 lights up at night, glow < 0 = metal.
 export class Geo {
-  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; this.g = []; this.i = []; this.m = new THREE.Matrix4(); this.C = [1, 1, 1]; this.G = 0; this.stack = null; }
+  constructor() { this.p = []; this.n = []; this.c = []; this.u = []; this.g = []; this.a = []; this.an = null; this.i = []; this.m = new THREE.Matrix4(); this.C = [1, 1, 1]; this.G = 0; this.stack = null; }
   col(hex, glow = 0, k = 1) { const c = Array.isArray(hex) ? hex : rgb(hex); this.C = [c[0] * k, c[1] * k, c[2] * k]; this.G = glow; return this; }
   at(x = 0, y = 0, z = 0, ry = 0, rx = 0, rz = 0, sx = 1, sy = sx, sz = sx) {
     this.m.compose(_p.set(x, y, z), _q.setFromEuler(_e.set(rx, ry, rz, 'YXZ')), _s.set(sx, sy, sz));
     if (this.stack) this.m.premultiply(this.stack);
     return this;
   }
+  // shader animation of the next vertices: 1 spin about local z round (0, p) | 2 cloth, p = freedom | 3 floating hull | 4 blinking lamp, p = phase | 5 traffic light, p = 0 red 1 amber 2 green
+  move(kind = 0, p = 0) { this.an = kind ? [kind, p] : null; return this; }
   within(x, y, z, ry = 0, s = 1) { this.stack = null; this.at(x, y, z, ry, 0, 0, s); this.stack = this.m.clone(); return this; }
   free() { this.stack = null; return this.at(); }
   vert(x, y, z, nx, ny, nz, u = 0, v = 0) {
-    this.p.push(x, y, z); this.n.push(nx, ny, nz); this.c.push(this.C[0], this.C[1], this.C[2]); this.u.push(u, v); this.g.push(this.G);
+    this.p.push(x, y, z); this.n.push(nx, ny, nz); this.c.push(this.C[0], this.C[1], this.C[2]); this.u.push(u, v); this.g.push(this.G); if (this.an) this.a[this.p.length / 3 - 1] = this.an;
     return this.p.length / 3 - 1;
   }
   tri(a, b, c) { this.i.push(a, b, c); }
@@ -85,7 +87,7 @@ export class Geo {
     return this;
   }
   // box standing on the local origin
-  box(w, h, d, base = true) { const g = new THREE.BoxGeometry(w, h, d); if (base) g.translate(0, h / 2, 0); return this.geom(g); }
+  box(w, h, d, base = true) { const g = new THREE.BoxGeometry(w, h, d), T = g.attributes.uv; for (let i = 0; i < 24; i++) { const f = i >> 2; T.setXY(i, T.getX(i) * (f < 2 ? d : w), T.getY(i) * (f === 2 || f === 3 ? d : h)); } if (base) g.translate(0, h / 2, 0); return this.geom(g); }
   cyl(r0, r1, h, seg = 8, open = false) { const g = new THREE.CylinderGeometry(r1, r0, h, seg, 1, open); g.translate(0, h / 2, 0); return this.geom(g); }
   ball(r, a = 10, b = 8) { return this.geom(new THREE.SphereGeometry(r, a, b)); }
   lathe(pts, seg = 14) { return this.geom(new THREE.LatheGeometry(pts.map(([r, y]) => new THREE.Vector2(r, y)), seg)); }
@@ -130,6 +132,7 @@ export class Geo {
     g.setAttribute('uv', new THREE.BufferAttribute(new Float32Array(this.u), 2));
     g.setAttribute('aGlow', new THREE.BufferAttribute(new Float32Array(this.g), 1));
     const n = this.p.length / 3;
+    if (this.a.length) { const A = new Float32Array(n * 2); this.a.forEach((q, i) => { A[i * 2] = q[0]; A[i * 2 + 1] = q[1]; }); g.setAttribute('aAnim', new THREE.BufferAttribute(A, 2)); }
     g.setIndex(new THREE.BufferAttribute(n > 65535 ? new Uint32Array(this.i) : new Uint16Array(this.i), 1));
     return g;
   }

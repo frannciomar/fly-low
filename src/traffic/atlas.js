@@ -1,55 +1,107 @@
-// One canvas atlas for every livery. Texels multiply the paint, so white = untouched.
+// One atlas for every vehicle: a colour canvas and a mask canvas painted with the same strokes.
+// Mask: red = surface class (0 matt, 0.5 body paint, 1 gloss: glass / lens / chrome; neighbours in this order blend cleanly), green = lamp (0.5 daylight LED or high brake light, 1 main lamp), blue = indicator or cabin light.
 import * as THREE from 'three';
 
-const N = 1024;
-const px = { // aspect ratios match the panels they are projected on (see models.js)
-  police: [0, 100, 530, 142], taxi: [540, 100, 480, 142], trailer: [0, 250, 1024, 222], bus: [0, 480, 1024, 64],
-  tv: [0, 552, 560, 177], heliPolice: [0, 735, 560, 140], van: [0, 882, 500, 133], sign: [580, 560, 160, 43], plate: [580, 612, 160, 42],
+export const AW = 2048;
+const L = { // [w, h]
+  sedan: [2048, 170], hatch: [2048, 164], suv: [2048, 178], pickup: [2048, 178], coupe: [2048, 158], estate: [2048, 170],
+  sedanG: [1022, 150], hatchG: [1022, 150], suvG: [1022, 156], pickupG: [1022, 156], coupeG: [1022, 146], estateG: [1022, 150],
+  policeR: [680, 170], policeL: [680, 170], taxiR: [680, 170], taxiL: [680, 170],
+  van: [1146, 150], vanT: [640, 150], vanG: [1400, 262], cabS: [642, 262], bus: [2048, 310], cabT: [1300, 400], busA: [240, 310], busB: [260, 310], moto: [740, 300],
+  trailer: [1024, 224], container: [1022, 224], cargo: [780, 300], heliP: [1024, 242], heliN: [1022, 242], heliPL: [420, 242], heliNL: [420, 242], doors: [560, 242], plates: [200, 224], sign: [160, 44], dest: [250, 64],
 };
-// [u0, v0, u1, v1], v up; inset avoids bleeding
-export const regions = Object.fromEntries(Object.entries(px).map(([k, [x, y, w, h]]) => [k, [(x + 2) / N, 1 - (y + h - 2) / N, (x + w - 2) / N, 1 - (y + 2) / N]]));
-
-export function createAtlas(renderer) {
-  if (typeof document === 'undefined') {
-    const t = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); t.needsUpdate = true; return t;
+for (let i = 0; i < 6; i++) L['wheel' + i] = [340, 170];
+export const PLATES = 8;
+export const px = {};
+export let AH = 0;
+{ // shelf packing, tallest first
+  const E = Object.entries(L).sort((a, b) => b[1][1] - a[1][1] || b[1][0] - a[1][0]), S = [];
+  for (const [k, [w, h]] of E) {
+    let s = S.find((q) => q.x + w <= AW && h <= q.h);
+    if (!s) { s = { x: 0, y: AH, h: h + 2 }; AH += h + 2; S.push(s); }
+    px[k] = [s.x, s.y, w, h]; s.x += w + 2;
   }
-  const c = document.createElement('canvas'); c.width = c.height = N;
-  const g = c.getContext('2d');
-  g.fillStyle = '#fff'; g.fillRect(0, 0, N, N);
-  g.textBaseline = 'middle'; g.textAlign = 'center';
-  const at = (k, f) => { const [x, y, w, h] = px[k]; g.save(); g.beginPath(); g.rect(x, y, w, h); g.clip(); g.translate(x, y); f(w, h); g.restore(); };
-  const text = (s, x, y, size, col, font = '900 italic', max) => { g.fillStyle = col; g.font = `${font} ${size}px "Helvetica Neue", Arial, sans-serif`; g.fillText(s, x, y, max); };
+}
+const used = AH; AH = 4096;
+if (used > AH) console.warn('vehicle atlas overflow', used);
+export const atlasUse = used;
+// [u0, v0, u1, v1], v up; inset avoids bleeding
+export const regions = Object.fromEntries(Object.entries(px).map(([k, [x, y, w, h]]) => [k, [(x + 3) / AW, 1 - (y + h - 3) / AH, (x + w - 3) / AW, 1 - (y + 3) / AH]]));
 
-  at('police', (w, h) => {
-    g.fillStyle = '#0b2a86'; g.fillRect(16, 8, w - 32, 22);
-    for (let i = 0; i < 31; i++) for (let j = 0; j < 2; j++) { g.fillStyle = (i + j) % 2 ? '#0b2a86' : '#e8c400'; g.fillRect(16 + i * 16, 104 + j * 13, 16, 13); }
-    text('POLICE', w / 2, 69, 66, '#0a1c55', '900');
+const FONT = '"Helvetica Neue", Arial, sans-serif';
+const densify = (P, closed, step = 0.05) => { const o = []; for (let i = 0; i < P.length - (closed ? 0 : 1); i++) { const a = P[i], b = P[(i + 1) % P.length], n = Math.max(1, Math.ceil(Math.hypot(b[0] - a[0], b[1] - a[1]) / step)); for (let k = 0; k < n; k++) o.push([a[0] + (b[0] - a[0]) * k / n, a[1] + (b[1] - a[1]) * k / n]); } if (!closed) o.push(P[P.length - 1]); return o; };
+// polygon with rounded corners, radius in metres
+export function round(P, r) {
+  const o = [], n = P.length;
+  P.forEach((p, i) => {
+    const a = P[(i + n - 1) % n], b = P[(i + 1) % n], q = p[2] ?? r, la = Math.hypot(a[0] - p[0], a[1] - p[1]), lb = Math.hypot(b[0] - p[0], b[1] - p[1]), d = Math.min(q, la * 0.48, lb * 0.48);
+    if (d < 1e-4) { o.push([p[0], p[1]]); return; }
+    const s = [p[0] + (a[0] - p[0]) * d / la, p[1] + (a[1] - p[1]) * d / la], e = [p[0] + (b[0] - p[0]) * d / lb, p[1] + (b[1] - p[1]) * d / lb];
+    for (let k = 0; k <= 5; k++) { const t = k / 5, u = 1 - t; o.push([u * u * s[0] + 2 * u * t * p[0] + t * t * e[0], u * u * s[1] + 2 * u * t * p[1] + t * t * e[1]]); }
   });
-  at('taxi', (w) => {
-    for (let i = 0; i < 32; i++) for (let j = 0; j < 2; j++) if ((i + j) % 2) { g.fillStyle = '#111'; g.fillRect(i * w / 32, 94 + j * 15, w / 32, 15); }
-    text('NYC TAXI', w / 2, 52, 68, '#111', '800');
-  });
-  at('trailer', (w, h) => {
-    g.fillStyle = '#c8102e'; g.beginPath(); g.moveTo(40, h); g.lineTo(230, h); g.lineTo(330, 0); g.lineTo(140, 0); g.fill();
-    g.fillStyle = '#14181f'; g.beginPath(); g.moveTo(245, h); g.lineTo(275, h); g.lineTo(375, 0); g.lineTo(345, 0); g.fill();
-    text('FLY LOW', 670, 92, 130, '#14181f', '900 italic', 580); text('WORLD FREIGHT', 670, 182, 42, '#c8102e', '700');
-  });
-  at('bus', (w, h) => {
-    const G = g.createLinearGradient(0, 0, w, 0); G.addColorStop(0, '#fff'); G.addColorStop(0.2, '#0f6fb8'); G.addColorStop(0.8, '#0aa39a'); G.addColorStop(1, '#fff');
-    g.fillStyle = G; g.fillRect(0, 7, w, h - 14); text('AROUND THE WORLD', w / 2, h / 2 + 2, 36, '#fff', '800 italic');
-  });
-  at('tv', (w, h) => {
-    g.fillStyle = '#c40d1e'; g.fillRect(8, 26, w - 16, h - 52);
-    text('FLY LOW', 200, h / 2 + 4, 84, '#fff', '900 italic', 350);
-    g.fillStyle = '#fff'; g.fillRect(392, 42, 144, h - 84); text('TV', 464, h / 2 + 4, 78, '#c40d1e', '900');
-  });
-  at('heliPolice', (w, h) => { g.fillStyle = '#c9a227'; g.fillRect(8, 8, w - 16, 8); g.fillRect(8, h - 16, w - 16, 8); g.fillStyle = '#0b1c50'; g.fillRect(8, 16, w - 16, h - 32); text('POLICE', w / 2, h / 2 + 4, 92, '#fff', '900'); });
-  at('van', (w) => { text('EXPRESS', w / 2, 54, 78, '#1b3f8b', '900 italic'); g.fillStyle = '#e06a10'; g.fillRect(70, 104, w - 140, 10); });
-  at('sign', (w, h) => { g.fillStyle = '#ffd84a'; g.fillRect(0, 0, w, h); text('TAXI', w / 2, h / 2 + 2, 36, '#111', '900'); });
-  at('plate', (w, h) => { g.fillStyle = '#e6e6df'; g.fillRect(0, 0, w, h); text('FLY 2000', w / 2, h / 2 + 2, 29, '#222', '700'); });
+  return o;
+}
+export const rect = (x0, y0, x1, y1, r = 0) => (r ? round([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], r) : [[x0, y0], [x1, y0], [x1, y1], [x0, y1]]);
+export const ell = (x, y, a, b = a, n = 22) => Array.from({ length: n }, (_, i) => [x + Math.cos(i / n * 6.2832) * a, y + Math.sin(i / n * 6.2832) * b]);
 
-  const t = new THREE.CanvasTexture(c);
-  t.colorSpace = THREE.SRGBColorSpace;
-  t.anisotropy = Math.min(8, renderer?.capabilities?.getMaxAnisotropy?.() || 1);
-  return t;
+// style: c colour (or [top, bottom] gradient), k material (0 matt, 0.5 gloss, 1 paint), h lamp, i indicator, a opacity, mk false = leave the mask alone
+export class Painter {
+  constructor(g, m, scale) { this.g = g; this.m = m; this.k = scale; }
+  // work inside a region; surf gives the metric frame, alt = a door panel repeated for the left side
+  on(name, surf, alt = null) {
+    const [x, y, w, h] = px[name]; this.name = name; this.S = surf; this.flip = alt ? alt.side > 0 : true;
+    let ua = 0, ub = w, va = 0, vb = h;
+    if (surf) { ua = alt ? surf.side(alt.z0, surf.yref ?? (surf.vmin + surf.vmax) / 2)[0] : 0; ub = alt ? surf.side(alt.z1, surf.yref ?? (surf.vmin + surf.vmax) / 2)[0] : surf.U; va = surf.vmin; vb = surf.vmax; }
+    this.sx = (w - 6) / (ub - ua); this.sy = (h - 6) / (vb - va);
+    this.X = (u) => x + 3 + (u - ua) * this.sx; this.Y = surf ? (v) => y + h - 3 - (v - va) * this.sy : (v) => y + v;
+    if (!surf) { this.X = (u) => x + u; this.sx = this.sy = 1; }
+    for (const c of [this.g, this.m]) { c.save(); c.beginPath(); c.rect(x, y, w, h); c.clip(); }
+    return this;
+  }
+  off() { this.g.restore(); this.m.restore(); return this; }
+  P(q, p) { const r = q ? this.S[q](p[0], p[1]) : p; return [this.X(r[0]), this.Y(r[1])]; }
+  path(c, q, pts, closed) { const D = this.S && q !== null ? densify(pts, closed) : pts; c.beginPath(); D.forEach((p, i) => { const r = this.P(q, p); if (i) c.lineTo(r[0], r[1]); else c.moveTo(r[0], r[1]); }); if (closed) c.closePath(); return D; }
+  mask(o) { const k = o.k ?? 1, c = k < 0.2 ? 0 : k <= 0.6 ? 255 : 128; return `rgb(${c},${Math.round((o.h || 0) * 255)},${Math.round((o.i || 0) * 255)})`; }
+  col(o, pts, q) { if (!Array.isArray(o.c)) return o.c; let a = 1e9, b = -1e9; for (const p of pts) { const y = this.P(q, p)[1]; a = Math.min(a, y); b = Math.max(b, y); } const G = this.g.createLinearGradient(0, a, 0, b); o.c.forEach((c, i) => G.addColorStop(i / (o.c.length - 1), c)); return G; }
+  fill(q, pts, o) {
+    const g = this.g, m = this.m; g.globalAlpha = o.a ?? 1; this.path(g, q, pts, true);
+    if (o.c) { g.fillStyle = this.col(o, pts, q); g.fill(); }
+    if (o.mk !== false) { m.globalAlpha = 1; this.path(m, q, pts, true); m.fillStyle = this.mask(o); m.fill(); }
+    g.globalAlpha = 1; return this;
+  }
+  line(q, pts, w, o, closed = false) {
+    const g = this.g, m = this.m, lw = w * (this.S ? (this.sx + this.sy) / 2 * (q === 'cap' ? 0.45 : 1) : 1); g.globalAlpha = o.a ?? 1; g.lineWidth = lw; g.lineJoin = g.lineCap = m.lineJoin = m.lineCap = o.cap || 'round';
+    this.path(g, q, pts, closed); g.strokeStyle = this.col(o, pts, q); g.stroke();
+    if (o.mk !== false) { m.lineWidth = lw; this.path(m, q, pts, closed); m.strokeStyle = this.mask(o); m.stroke(); }
+    g.globalAlpha = 1; return this;
+  }
+  // shut line: dark gap with a thin light edge
+  gap(q, pts, w = 0.0085, closed = false) { this.line(q, pts, w * 2.4, { c: '#000', a: 0.16, mk: false }, closed); return this.line(q, pts, w, { c: '#0c0d0e', k: 0.1 }, closed); }
+  // soft shading band between two heights (or stations), alpha from a to b
+  shade(q, x0, y0, x1, y1, stops, vertical = true, col = '0,0,0') {
+    const g = this.g, A = this.P(q, [x0, y0]), B = this.P(q, [x1, y1]), G = vertical ? g.createLinearGradient(0, B[1], 0, A[1]) : g.createLinearGradient(A[0], 0, B[0], 0);
+    stops.forEach((a, i) => G.addColorStop(i / (stops.length - 1), `rgba(${col},${a})`)); g.fillStyle = G; g.fillRect(Math.min(A[0], B[0]), Math.min(A[1], B[1]), Math.abs(B[0] - A[0]), Math.abs(B[1] - A[1])); return this;
+  }
+  // text of height h metres centred on a projected point, reading correctly on the side being painted
+  text(q, p, s, h, o, font = '800', maxW = 0) {
+    const r = this.P(q, p);
+    for (const [c, st] of [[this.g, o.c], [this.m, this.mask(o)]]) {
+      c.save(); c.translate(r[0], r[1]); c.scale(this.S ? (this.flip ? -1 : 1) * this.sx / this.sy : 1, 1); c.font = `${font} ${h * this.sy * 1.38}px ${FONT}`; c.textAlign = 'center'; c.textBaseline = 'middle'; c.fillStyle = st;
+      if (o.ol && c === this.g) { c.lineWidth = o.ol * this.sy; c.strokeStyle = o.oc || '#fff'; c.lineJoin = 'round'; c.strokeText(s, 0, 0, maxW ? maxW * this.sy : undefined); }
+      c.fillText(s, 0, 0, maxW ? maxW * this.sy : undefined); c.restore();
+    }
+    return this;
+  }
+}
+
+// paints: [regionName, surface | null, function(painter), alt?]
+export function createAtlas(renderer, paints, scale = 1) {
+  if (typeof document === 'undefined') { const t = () => { const d = new THREE.DataTexture(new Uint8Array([255, 255, 255, 255]), 1, 1); d.needsUpdate = true; return d; }; return { map: t(), mask: t() }; }
+  const mk = () => { const c = document.createElement('canvas'); c.width = AW * scale; c.height = AH * scale; const g = c.getContext('2d', { alpha: false }); g.scale(scale, scale); return [c, g]; };
+  const [c, g] = mk(), [d, m] = mk();
+  g.fillStyle = '#fff'; g.fillRect(0, 0, AW, AH); m.fillStyle = 'rgb(128,0,0)'; m.fillRect(0, 0, AW, AH);
+  const p = new Painter(g, m, scale);
+  for (const [name, surf, f, alt] of paints) { p.on(name, surf, alt); f(p); p.off(); }
+  const tex = (cv, srgb) => { const t = new THREE.CanvasTexture(cv); if (srgb) t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = Math.min(scale < 1 ? 4 : 8, renderer?.capabilities?.getMaxAnisotropy?.() || 1); return t; };
+  return { map: tex(c, true), mask: tex(d, false), canvas: c, maskCanvas: d };
 }

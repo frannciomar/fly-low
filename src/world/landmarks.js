@@ -3,7 +3,9 @@ import * as THREE from 'three';
 import { road, route } from '../core/road.js';
 import { STAGES } from '../config.js';
 import { Geo, rng, smooth, clamp, lerp, ridged, fbm, noise, rgb, TAU } from './util.js';
-import { bridgeAt, TUNNEL, GALLERY, makeRow, height, EDGE } from './biomes.js';
+import { mountain } from './peaks.js';
+import { bridgeAt, GALLERY, makeRow, height, EDGE, tunnelSpan, nextTunnel } from './biomes.js';
+import { tunnel } from './tunnel.js';
 
 const stageOf = (b) => STAGES.findIndex((s) => s.biome === b);
 const geo = (fn) => { const g = new Geo(); fn(g); return g.free().build(); };
@@ -23,21 +25,6 @@ function peak(R, rings, segs, h, colour) {
   return g;
 }
 const mix3 = (o, a, b, t) => { for (let i = 0; i < 3; i++) o[i] = a[i] + (b[i] - a[i]) * t; };
-
-function snowPeak(R, H, o) {
-  const rock = rgb(o.rock), rock2 = rgb(o.rock2 || o.rock), snow = rgb('#f2f6fd'), base = rgb(o.base);
-  return peak(R, 46, 96, (a, k) => {
-    // o.ridges sharp aretes, plus fractal gullies
-    const x = Math.cos(a) * k, z = Math.sin(a) * k; let rd = 0;
-    if (o.ridges) { const q = Math.abs(((a * o.ridges / TAU + 0.12 + k * 0.10) % 1) - 0.5) * 2; rd = (Math.pow(q, 1.5) - 0.45) * o.sharp * Math.sin(Math.min(1, k * 1.6) * Math.PI * 0.62) * (1 - k * 0.65); }
-    const gul = (ridged(x * 5 + o.seed, z * 5) - 0.45) * o.rough * smooth(0, 0.16, k) * (1 - k * 0.7);
-    const prof = o.cone ? Math.pow(1 - k, o.cone) : Math.pow(1 - k, 1.25) * 0.72 + 0.28 * Math.exp(-k * k * 26);
-    return H * Math.max(0, prof * (1 + rd) + gul * 0.5) * (o.crater && k < 0.045 ? 0.985 - (0.045 - k) * 0.5 : 1);
-  }, (x, y, z, ny, c) => {
-    const n = fbm(x / R * 14 + 3, z / R * 14), t = y / H; mix3(c, base, rock, smooth(0.08, 0.3, t + (n - 0.5) * 0.16)); mix3(c, c, rock2, smooth(0.4, 0.7, n) * 0.6 * smooth(0.12, 0.3, t));
-    mix3(c, c, snow, smooth(o.snow - 0.06, o.snow + 0.12, t + (n - 0.5) * (o.streak || 0.35)) * smooth(o.steep, o.steep + 0.16, ny + 0.08 * n));
-  });
-}
 
 function dome(R, H, seed) { // granite monolith (Sugarloaf-like)
   const green = rgb('#39502a'), gr = rgb('#80766d'), dark = rgb('#565049');
@@ -179,35 +166,13 @@ function bridge(b, M) {
   return { mesh: new THREE.Mesh(g.build(), M.solid), s0 };
 }
 
-function tunnel(s0, M) {
-  const P = pr(s0), g = new Geo(), half = road.halfWidth(s0 + 200), w = half + 2.36, N = 12, a0 = s0 - 7, a1 = s0 + TUNNEL.len + 7, H = 7.6, ST = 9;
-  const prof = []; prof.push([w, -0.4]); for (let i = 0; i <= N; i++) { const a = Math.PI * i / N; prof.push([Math.cos(a) * w, 2.4 + Math.sin(a) * (H - 2.4)]); } prof.push([-w, -0.4]);
-  for (let s = a0; s < a1 - 0.1; s += ST) {
-    const n = Math.min(a1, s + ST), k = ((s - a0) / ST) | 0;
-    for (let i = 0; i < prof.length - 1; i++) { g.col('#6d6a63', 0.05, (i < 2 || i > prof.length - 4 ? 1.25 : 0.62) * (k % 2 ? 1 : 0.92)); g.quad(P(s, ...prof[i + 1]), P(n, ...prof[i + 1]), P(n, ...prof[i]), P(s, ...prof[i])); }
-    if (k % 2 === 0) for (const d of [1, -1]) { g.col('#ffb45c', 7); g.beam(...P(s + 2, d * w * 0.55, 6.35), ...P(s + 5, d * w * 0.55, 6.35), 0.5, 0.14); }
-    if (k % 3 === 0) for (const d of [1, -1]) { g.col(d > 0 ? '#ffd27a' : '#ff5a3c', 3).at(...P(s, d * (w - 0.08), 0.8)).box(0.06, 0.16, 0.2, false); g.at(); }
-  }
-  // rock cover between both slopes
-  const r = rng(s0 | 0), lift = (s, l) => 13.2 + 3 * noise(s / 14, l / 9) - Math.abs(l) * 0.02; const W = [-1, -0.5, 0, 0.5, 1].map((q) => q * (half + 3.2));
-  for (let s = a0; s < a1 - 1; s += 14) for (let i = 0; i < 4; i++) { const n = Math.min(a1, s + 14); g.col('#565a50', 0, 0.8 + r() * 0.3); g.quad(P(s, W[i], lift(s, W[i])), P(s, W[i + 1], lift(s, W[i + 1])), P(n, W[i + 1], lift(n, W[i + 1])), P(n, W[i], lift(n, W[i]))); }
-  for (const [s, f] of [[a0, 1], [a1, -1]]) { // portals
-    const X = half + 15, top = 14.5; const q = (a, b, c, d) => (f > 0 ? g.quad(a, b, c, d) : g.quad(b, a, d, c));
-    g.col('#8b877e'); for (const d of [1, -1]) { const A = P(s, d * w, -2), B = P(s, d * X, -2), C = P(s, d * X, top - 5), D = P(s, d * w, top); if (d > 0) q(A, B, C, D); else q(B, A, D, C); }
-    for (let i = 1; i < prof.length - 2; i++) q(P(s, ...prof[i]), P(s, prof[i][0], top), P(s, prof[i + 1][0], top), P(s, ...prof[i + 1]));
-    g.col('#a5a198'); for (let i = 0; i < prof.length - 1; i++) { const o = (p) => [p[0] * 1.045, p[1] * 1.03 + 0.1], z = -f * 0.5; g.beam(...P(s + z, ...o(prof[i])), ...P(s + z, ...o(prof[i + 1])), 1.0, 0.8); }
-    g.beam(...P(s - f * 0.3, -w - 1, top), ...P(s - f * 0.3, w + 1, top), 1.2, 0.8);
-    g.col('#ffb45c', 5); g.beam(...P(s - f * 0.7, -2.5, 10), ...P(s - f * 0.7, 2.5, 10), 0.3, 0.2);
-  }
-  return { mesh: new THREE.Mesh(g.build(), M.solid), s0 };
-}
 function gallery(s0, M) { // avalanche shelter: open colonnade on the valley (right) side
   const P = pr(s0), g = new Geo(), half = road.halfWidth(s0 + 100), w = half + 2.38;
   for (let s = s0; s < s0 + GALLERY.len; s += 8) {
-    const n = s + 8; g.col('#77756f'); g.quad(P(s, -w, 7.4), P(n, -w, 7.4), P(n, w + 1.5, 6.2), P(s, w + 1.5, 6.2)); g.quad(P(n, -w, -0.3), P(n, -w, 7.4), P(s, -w, 7.4), P(s, -w, -0.3));
-    g.col('#e9eef6'); g.quad(P(s, -w - 1, 9.2), P(s, w + 2.4, 7.6), P(n, w + 2.4, 7.6), P(n, -w - 1, 9.2)); g.col('#8d8b85'); g.quad(P(s, w + 2.4, 6.1), P(n, w + 2.4, 6.1), P(n, w + 2.4, 7.6), P(s, w + 2.4, 7.6));
+    const n = s + 8; g.at(); g.col('#8f8c84'); g.quad(P(s, -w, 7.4), P(n, -w, 7.4), P(n, w + 1.5, 6.2), P(s, w + 1.5, 6.2)); g.quad(P(n, -w, -0.3), P(n, -w, 7.4), P(s, -w, 7.4), P(s, -w, -0.3));
+    g.col('#e9eef6', -0.014); g.quad(P(s, -w - 1, 9.2), P(s, w + 2.4, 7.6), P(n, w + 2.4, 7.6), P(n, -w - 1, 9.2)); g.col('#8d8b85'); g.quad(P(s, w + 2.4, 6.1), P(n, w + 2.4, 6.1), P(n, w + 2.4, 7.6), P(s, w + 2.4, 7.6));
     g.beam(...P(s, w + 0.5, -1), ...P(s, w + 0.5, 6.4), 0.95); g.beam(...P(s, w, 6.1), ...P(s, -w, 7.2), 0.5, 0.7); g.beam(...P(s, w + 0.5, 0.85), ...P(n, w + 0.5, 0.85), 0.3, 0.16);
-    if ((s - s0) % 16 === 0) { g.col('#ffe0ae', 5); g.beam(...P(s + 3, -w * 0.4, 6.75), ...P(s + 5.4, -w * 0.4, 6.75), 0.35, 0.12); }
+    if ((s - s0) % 16 === 0) { g.col('#ffe0ae', 20); g.beam(...P(s + 3, -w * 0.4, 6.75), ...P(s + 5.4, -w * 0.4, 6.75), 0.35, 0.12); }
   }
   for (const [s, f] of [[s0, 1], [s0 + GALLERY.len, -1]]) { g.col('#99968f'); const a = P(s, -w - 1, 6.3), b = P(s, w + 2.4, 6.0), c = P(s, w + 2.4, 7.9), d = P(s, -w - 1, 9.6); if (f > 0) g.quad(a, b, c, d); else g.quad(b, a, d, c); }
   return { mesh: new THREE.Mesh(g.build(), M.solid), s0 };
@@ -222,7 +187,8 @@ function waterfall(s0, M, side) {
   const m = new THREE.Mesh(g, M.fall); m.renderOrder = 3; return { mesh: m, s0 };
 }
 
-const SERRA = (seed, ridges) => ({ seed, ridges, sharp: 0.5, rough: 0.3, rock: '#3f5a2b', rock2: '#5d5a50', base: '#33491f', snow: 9, steep: 0.4 });
+// green escarpments of the south Brazilian range, with bands of basalt
+const SERRA = (seed, R, H, ridges) => ({ seed, R, H, ridges, steep: 1.05, drop: 0.20, tops: 0.4, soft: 70, relief: 0.85, cliff: 1, wood: 1.2, snow: 9, rock: '#6a6459', rock2: '#4c483f', base: '#3d5226', base2: '#54652f' });
 // near [a, b]: a peak ahead that closes in from a to b metres across the whole stage.
 // def: b biome, make() static geometry | at(s0) road-following builder, first/every (m from stage start), lat, y(row), rate
 const DEFS = [
@@ -230,24 +196,26 @@ const DEFS = [
   { b: 'serra', first: 1290, every: 2310, at: (s, M) => waterfall(s, M, 1) || waterfall(s, M, -1), vis: 1800 },
   { b: 'fjord_norway', first: 900, every: 1470, at: (s, M) => waterfall(s, M, -1) || waterfall(s, M, 1), vis: 2000 },
   // jagged green massifs around the opening valley
-  { b: 'serra', hero: 1, near: [3300, 1900], lat: 1150, y: -215, ry: 1.1, make: () => snowPeak(1150, 1150, SERRA(3, 5)) },
-  { b: 'serra', hero: 1, near: [4200, 2300], lat: -350, y: -215, ry: 0.2, make: () => snowPeak(1400, 1350, SERRA(7, 4)) },
-  { b: 'serra', hero: 1, near: [4800, 3200], lat: 2700, y: -215, ry: 2.3, make: () => snowPeak(1900, 1700, SERRA(12, 6)) },
+  { b: 'serra', hero: 1, near: [3300, 1900], lat: 1150, y: -215, ry: 1.1, peak: SERRA(3, 1500, 1050, 5) },
+  { b: 'serra', hero: 1, near: [4200, 2300], lat: -350, y: -215, ry: 0.2, peak: SERRA(7, 1700, 1250, 4) },
+  { b: 'serra', hero: 1, near: [4800, 3200], lat: 2700, y: -215, ry: 2.3, peak: SERRA(12, 2300, 1550, 5) },
   // Guanabara
   { b: 'coast_rio', hero: 1, rate: 0.13, first: 1900, every: 7000, lat: 640, y: -20, make: () => { const g = dome(330, 395, 1.7); return g; } },
   { b: 'coast_rio', hero: 1, rate: 0.13, first: 1700, every: 7000, lat: 1080, y: -20, make: () => dome(400, 215, 6.1) },
   { b: 'coast_rio', hero: 1, rate: 0.13, first: 2900, every: 7000, lat: -960, y: -30, make: () => dome(760, 560, 3.3) },
   { b: 'coast_rio', hero: 1, rate: 0.13, first: 2900, every: 7000, lat: -960, y: 522, ry: 0.55, make: () => geo((g) => christ(g, 2.5)) },
   // deserts, coast
-  { b: 'desert_atacama', hero: 1, near: [4900, 2900], lat: 1500, y: -40, make: () => snowPeak(2300, 1150, { seed: 4, cone: 1.35, rough: 0.10, rock: '#6d4a3a', rock2: '#8d6248', base: '#a87650', snow: 0.72, steep: 0.35, crater: 1 }) },
-  { b: 'desert_atacama', hero: 1, near: [5200, 2600], lat: -2300, y: -40, make: () => snowPeak(2700, 1240, { seed: 9, cone: 1.2, rough: 0.16, rock: '#75503e', rock2: '#5b4136', base: '#a87650', snow: 0.78, steep: 0.4, crater: 1 }) },
+  { b: 'desert_atacama', hero: 1, near: [4900, 2900], lat: 1500, y: -40, peak: { seed: 4, kind: 'cone', R: 2600, H: 1150, cone: 1.5, crater: 0.05, gully: 0.07, relief: 0.5, cliff: 0.6, wood: -1, snow: 0.72, rock: '#6d4a3a', rock2: '#8d6248', base: '#a87650', base2: '#96683f' } },
+  { b: 'desert_atacama', hero: 1, near: [5200, 2600], lat: -2300, y: -40, peak: { seed: 9, kind: 'cone', R: 3000, H: 1280, cone: 1.35, crater: 0.07, gully: 0.10, relief: 0.7, cliff: 0.7, wood: -1, snow: 0.78, rock: '#75503e', rock2: '#5b4136', base: '#a87650', base2: '#8f6140' } },
   { b: 'desert_atacama', first: 9000, every: 16000, lat: 130, y: 'g', make: dishes },
   { b: 'coast_california', first: 4300, every: 13300, lat: 46, y: 'r', dy: -8, make: lighthouse },
   { bridge: 'coast_california', b: 'coast_california' }, { bridge: 'metro_ny', b: 'metro_ny' }, { bridge: 'brasil', b: 'brasil' },
   { b: 'metro_ny', zoneS: [12096, 9400], lat: 235, y: 'w', dy: 8, ry: -0.55, make: liberty },
-  { b: 'fjord_norway', zoneS: [TUNNEL.period, TUNNEL.at], at: tunnel }, { b: 'alps_snow', zoneS: [GALLERY.period, GALLERY.at], at: gallery },
+  { b: 'alps_snow', zoneS: [GALLERY.period, GALLERY.at], at: gallery },
+  ...['serra', 'coast_rio', 'desert_atacama', 'coast_california', 'fjord_norway', 'alps_snow', 'egypt', 'himalaya', 'japan', 'brasil'].map((b) => ({ b, tun: 1 })),
   // the Alps
-  { b: 'alps_snow', hero: 1, near: [4300, 2200], lat: 1350, y: -150, ry: 0.5, make: () => snowPeak(1900, 1950, { seed: 2, ridges: 4, sharp: 0.62, rough: 0.20, rock: '#4d5058', rock2: '#686a70', base: '#dfe6f0', snow: 0.16, steep: 0.44, streak: 0.5 }) },
+  { b: 'alps_snow', hero: 1, near: [4300, 2200], lat: 1350, y: -150, ry: 0.5, peak: { seed: 2, R: 2300, H: 2000, ridges: 4, steep: 1.35, drop: 0.235, tops: 0.3, soft: 40, relief: 1.1, cliff: 1.1, wood: 0.24, snow: 0.20, rock: '#565963', rock2: '#74757a', base: '#3c4636', base2: '#59604a' } },
+  { b: 'alps_snow', hero: 1, near: [4900, 3300], lat: -2100, y: -150, ry: 2.1, peak: { seed: 15, R: 2500, H: 1900, ridges: 5, steep: 1.2, drop: 0.20, tops: 0.45, soft: 50, relief: 1.1, cliff: 1.1, wood: 0.24, snow: 0.20, rock: '#565963', rock2: '#6c6e75', base: '#3c4636', base2: '#59604a' } },
   // Paris
   { b: 'paris', zoneS: [12096, 7600], lat: -235, y: 'r', make: () => lattice(330, 62, '#5d4b3b', '#6d5946', 1.1) },
   { b: 'paris', zoneS: [12096, 2976], lat: 0, y: 'r', turn: 1, make: arch },
@@ -256,18 +224,19 @@ const DEFS = [
   { b: 'egypt', first: 2140, every: 11000, lat: 70, y: 'r', dy: -4, ry: -0.6, make: sphinx },
   { b: 'egypt', hero: 1, rate: 0.12, first: 3800, every: 6500, lat: -1500, y: -14, make: () => pyramid(460, 293, true) }, { b: 'egypt', hero: 1, rate: 0.12, first: 4150, every: 6500, lat: -2050, y: -14, make: () => pyramid(430, 276, false) },
   // Himalaya
-  { b: 'himalaya', hero: 1, near: [5000, 3400], lat: 1100, y: -260, make: () => snowPeak(2900, 3050, { seed: 5, ridges: 3, sharp: 0.42, rough: 0.24, rock: '#4b4a4e', rock2: '#5e5a58', base: '#6b5d49', snow: 0.20, steep: 0.40, streak: 0.4 }) },
-  { b: 'himalaya', hero: 1, near: [5200, 2700], lat: -2100, y: -260, make: () => snowPeak(2700, 2550, { seed: 8, ridges: 5, sharp: 0.36, rough: 0.26, rock: '#504f54', rock2: '#625d5a', base: '#6b5d49', snow: 0.18, steep: 0.38, streak: 0.4 }) },
+  { b: 'himalaya', hero: 1, near: [5000, 3400], lat: 1100, y: -260, peak: { seed: 5, R: 3300, H: 3050, ridges: 3, steep: 1.3, drop: 0.20, tops: 0.3, soft: 60, relief: 1.35, cliff: 1.15, wood: 0.08, snow: 0.22, rock: '#54514f', rock2: '#6f675f', base: '#6b5d49', base2: '#565034' } },
+  { b: 'himalaya', hero: 1, near: [5200, 2700], lat: -2100, y: -260, peak: { seed: 8, R: 3100, H: 2600, ridges: 5, steep: 1.25, drop: 0.19, tops: 0.45, soft: 60, relief: 1.35, cliff: 1.15, wood: 0.08, snow: 0.24, rock: '#5a5552', rock2: '#726a62', base: '#6b5d49', base2: '#565034' } },
   // Japan
-  { b: 'japan', hero: 1, near: [5300, 4200], lat: 1000, y: -150, make: () => snowPeak(3400, 1500, { seed: 3, cone: 1.9, rough: 0.05, rock: '#4a4a55', rock2: '#5b5257', base: '#3f5138', snow: 0.56, steep: 0.2, streak: 0.55, crater: 1 }) },
-  { b: 'japan', first: 1500, every: 5200, until: 0.48, lat: 0, y: 'r', turn: 1, make: () => torii(23, 19) },
+  { b: 'japan', hero: 1, near: [5300, 4200], lat: 1000, y: -150, peak: { seed: 3, kind: 'cone', R: 3700, H: 1560, cone: 1.95, crater: 0.045, gully: 0.045, relief: 0.28, cliff: 0.55, wood: 0.34, snow: 0.56, rock: '#4d4a52', rock2: '#5f5257', base: '#3c4d30', base2: '#4d5c38' } },
+  { b: 'japan', first: 1500, every: 5200, until: 0.48, lat: 0, y: 'r', turn: 1, make: () => torii(29, 21) },
   { b: 'japan', first: 2900, every: 7400, until: 0.48, lat: -52, y: 'g', ry: 0.3, make: pagoda },
   { b: 'japan', first: 99000, every: 9000, lat: 235, y: 'r', make: () => lattice(333, 48, '#c8451f', '#e9e4da', 1.5) },
 ];
 
+const kill = (o) => o.traverse((m) => m.geometry?.dispose());
 export class Landmarks {
-  constructor(scene, M) {
-    this.M = M; this.group = new THREE.Group(); scene.add(this.group);
+  constructor(scene, M, tier) {
+    this.M = M; this.tier = tier; this.N = 0; this.group = new THREE.Group(); scene.add(this.group);
     this.items = DEFS.map((d) => { const i = stageOf(d.b); return { d, i, start: route.starts[i], len: STAGES[i].km * 1000, obj: null, key: null }; });
     this.geoWait = 0;
   }
@@ -275,37 +244,44 @@ export class Landmarks {
   place(it, s, lap) {
     const d = it.d, start = it.start + lap, rate = d.rate || 1, back = d.hero ? 1400 : 700, ps = d.hero ? start + (s - start) * rate : s;
     if (d.bridge) { const b = bridgeAt(d.b, s + 1500); return b.c - b.len / 2 > start + 500 && b.c + b.len / 2 < start + it.len - 1600 ? b.c : null; }
+    if (d.tun) { const t = nextTunnel(d.b, s - 260); return t && t.a < start + it.len ? t.a : null; }
     let c;
     if (d.zoneS) { const [p, a] = d.zoneS; c = Math.ceil((ps - back - a) / p) * p + a; if (c < start + 200) c += p * Math.ceil((start + 200 - c) / p); }
     else { c = start + d.first + Math.max(0, Math.ceil((ps - back - start - d.first) / d.every)) * d.every; }
     if (!d.hero && (c > start + it.len * (d.until || 1) - 1700)) return null;
-    return c;
+    return !d.hero && tunnelSpan(d.b, c, 260) ? null : c;
   }
   build(it, c, allowHeavy) {
     const d = it.d, M = this.M;
+    if (d.peak) { // shaped a few rows per frame, long before it is close
+      if (!it.job) { it.job = mountain(d.peak, [64, 92, 116][this.tier().detail]); it.N = this.tier().detail; }
+      const t = performance.now(); let q; do { q = it.job.next(); } while (!q.done && (this.sync || performance.now() - t < 2)); if (!q.done) return false;
+      it.job = null; if (it.obj) { this.group.remove(it.obj); it.obj.geometry.dispose(); }
+      it.obj = new THREE.Mesh(q.value, M.peak); this.group.add(it.obj); it.key = c; return true;
+    }
     if (d.make) {
       if (!it.obj) { if (!allowHeavy) return false; const g = d.make(); g.computeBoundingSphere(); it.obj = new THREE.Mesh(g, d.hero ? M.hero : M.solid); it.obj.castShadow = !d.hero; it.obj.receiveShadow = !d.hero; this.group.add(it.obj); }
     } else {
       if (!allowHeavy) return false;
-      if (it.obj) { this.group.remove(it.obj); it.obj.geometry.dispose(); it.obj = null; }
-      const r = d.bridge ? bridge(bridgeAt(d.b, c), M) : d.at(c, M); it.key = c; if (!r) { it.s0 = c; return true; }
-      it.obj = r.mesh; it.s0 = r.s0; it.obj.geometry.computeBoundingSphere(); if (it.obj.material === M.solid) { it.obj.castShadow = true; it.obj.receiveShadow = true; } this.group.add(it.obj);
+      if (it.obj) { this.group.remove(it.obj); kill(it.obj); it.obj = null; }
+      const r = d.bridge ? bridge(bridgeAt(d.b, c), M) : d.tun ? tunnel(tunnelSpan(d.b, c + 1), M, this.tier().detail) : d.at(c, M); it.key = c; if (!r) { it.s0 = c; return true; }
+      it.obj = r.mesh; it.s0 = r.s0; it.obj.geometry?.computeBoundingSphere(); if (it.obj.material === M.solid) { it.obj.castShadow = true; it.obj.receiveShadow = true; } this.group.add(it.obj);
     }
     it.key = c; return true;
   }
   update(s, sync) {
-    const lap = Math.floor(s / route.total) * route.total; let heavy = true;
+    const lap = Math.floor(s / route.total) * route.total; let heavy = true; this.sync = sync;
     for (const it of this.items) {
       const d = it.d, start = it.start + lap, near = s > start - 5200 && s < start + it.len + 1500;
-      if (!near) { if (it.obj) { this.group.remove(it.obj); it.obj.geometry.dispose(); it.obj = null; } it.key = null; continue; }
+      if (!near) { if (it.obj) { this.group.remove(it.obj); kill(it.obj); it.obj = null; } it.key = null; it.job = null; continue; }
       const c = d.near ? start : this.place(it, Math.max(s, start), lap);
       if (c === null) { if (it.obj) it.obj.visible = false; continue; }
       const ps = d.near ? c - lerp(d.near[0], d.near[1], clamp((s - start) / it.len)) : d.hero ? start + (s - start) * (d.rate || 1) : s;
       const dist = c - ps;
       if (dist > (d.vis || 5400)) { if (it.obj) it.obj.visible = false; continue; }
-      if (it.key !== c) { if (!this.build(it, c, heavy || sync)) continue; heavy = false; if (d.make) this.fix(it, c); }
+      if (it.key !== c || (d.peak && it.N !== this.tier().detail)) { if (!heavy && !sync) continue; heavy = false; if (!this.build(it, c, true)) continue; if (d.make || d.peak) this.fix(it, c); }
       const o = it.obj; if (!o) continue;
-      if (d.make) {
+      if (d.make || d.peak) {
         // heroes rise and sink at the borders of their stage
         const u = d.hero ? smooth(start - 2600, start - 300, s) * (1 - smooth(start + it.len - 2200, start + it.len - 200, s)) : 1;
         o.visible = u > 0.01; o.position.set(it.x, d.hero ? it.y - (1 - u) * 1600 : it.y, -(c - ps));

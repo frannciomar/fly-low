@@ -66,7 +66,7 @@ function safe(m, fn, ...args) {
 let last = performance.now();
 let shake = 0;
 const CRASH_HITS = [[0, 2.2], [0.45, 1], [1.75, 1], [2.2, 1.5], [3.0, 1], [5.0, 2.4]];
-let tuck = 0, hang = 0, hangV = 0;
+let tuck = 0, hang = 0, hangV = 0, jolt = 0, joltV = 0, lastGear = 1, surge = 0, lastSpeed = 0, crashing = false;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
   last = now;
@@ -92,19 +92,43 @@ function frame(now) {
   ctx.hang = hang; // the cockpit moves against it (bike/bike.js)
   rig.position.set(road.x(st.s) + st.x + Math.sin(st.lean) * 0.2 + hang * 0.72, road.y(st.s) + 1.42 + bob - hang * hang * 0.78 - tuck * 0.2, 0);
   rig.rotation.set(Math.atan(road.dy(st.s)), -Math.atan(road.dx(st.s)) - (st.heading || 0), 0, 'YXZ');
+  // the body answers the machine: a nod at every gear change, leaning into the pull and into the brakes
+  const pull = riding && sdt > 1e-5 ? Math.max(-1, Math.min(1, (v - lastSpeed) / sdt / 17)) : 0; lastSpeed = v;
+  surge += (pull - surge) * Math.min(1, sdt * 3.2);
+  if (st.gear !== lastGear) { if (riding) joltV += st.gear > lastGear ? 0.34 : -0.16; lastGear = st.gear; }
+  joltV += (-jolt * 190 - joltV * 13) * sdt; jolt += joltV * sdt;
   // very wide lens looking over the bike
   ctx.baseFov = ctx.portrait ? 98 : 74;
   camera.fov += (ctx.baseFov + k * k * 17 - st.slowmo * 8 - camera.fov) * Math.min(1, dt * 4);
   // Hanging off in corners: the head goes out and down to the inside, stays close to level and looks for the exit.
   const buzz = k * k * 0.0016 * (riding ? 1 : 0);
-  camera.rotation.set((ctx.portrait ? -0.21 : -0.16) + tuck * 0.035 + Math.sin(ctx.time * 83) * buzz, -hang * 0.24, -hang * 0.20 - hangV * 0.012 + Math.sin(ctx.time * 61) * buzz, 'YXZ');
+  camera.rotation.set((ctx.portrait ? -0.21 : -0.16) + tuck * 0.035 + surge * 0.012 - jolt * 0.55 + Math.sin(ctx.time * 83) * buzz, -hang * 0.24, -hang * 0.20 - hangV * 0.012 + Math.sin(ctx.time * 61) * buzz, 'YXZ');
   // crash cinematic (st.phaseT, real seconds): thrown forward and over, jolted by every break, eyes held on the machine
   if (st.phase === 'crash') {
-    const t = st.phaseT, go = 1 - Math.exp(-t * 0.75), side = ctx.crashSide; let j = 0, r = 0;
+    const c = ctx.crashTarget;
+    if (!crashing) { // which way it falls: towards whatever hit it, or over the edge of the road
+      crashing = true; ctx.crashFront = st.crashCause === 'front' || (c?.kind === 'front' && st.crashCause !== 'offroad');
+      if (st.crashCause === 'offroad') ctx.crashSide = st.x < 0 ? -1 : 1;
+      else if (c && !ctx.crashFront) ctx.crashSide = c.x < rig.position.x ? -1 : 1;
+    }
+    const t = st.phaseT, go = 1 - Math.exp(-t * 0.75), side = ctx.crashSide, front = ctx.crashFront; let j = 0, r = 0;
     for (const [b, a] of CRASH_HITS) if (t > b) { const e = Math.exp(-(t - b) * 5.5) * a; j += e * Math.sin((t - b) * 52); r += e * Math.sin((t - b) * 37 + 1); }
-    camera.rotation.x += -0.13 * go + j * 0.030; camera.rotation.y += side * 0.10 * go + r * 0.016; camera.rotation.z += side * 0.26 * go + r * 0.030;
-    rig.position.y -= 0.16 * go; camera.fov += (ctx.baseFov - 9 - camera.fov) * Math.min(1, dt * 1.5);
-  } else ctx.crashSide = st.lean < -0.05 ? -1 : 1;
+    if (front) {
+      // head-on: the rider is thrown at the frozen vehicle, stops short of it and floats back, with the machine breaking between them
+      let yaw = 0;
+      if (c && c.z < 0.5) {
+        const tall = Math.max(0, Math.min(1, (c.height - 1.6) / 1.4)), gap = 1.28 + tall * 0.35 - 0.22 * Math.exp(-((t - 0.22) ** 2) * 14) + 0.30 * (1 - Math.exp(-t * 0.4));
+        const in_ = 1 - Math.exp(-t * 14); // from the contact distance of this very crash
+        rig.position.z = (c.z + c.halfL + gap) * in_;
+        yaw = Math.max(-0.22, Math.min(0.22, Math.atan2(rig.position.x - c.x, gap + c.halfL * 0.5) * 0.45)); rig.position.y += (0.05 + 0.06 * tall) * go;
+      }
+      camera.rotation.x += -0.035 * go + j * 0.030; camera.rotation.y += yaw * go + r * 0.016; camera.rotation.z += side * 0.09 * go + r * 0.024;
+    } else {
+      camera.rotation.x += -0.10 * go + j * 0.030; camera.rotation.y += side * 0.10 * go + r * 0.016; camera.rotation.z += side * 0.42 * go + r * 0.030;
+      rig.position.y -= 0.34 * go; rig.position.x += side * 0.22 * go;
+    }
+    camera.fov += (ctx.baseFov - 9 - camera.fov) * Math.min(1, dt * 1.5);
+  } else { crashing = false; ctx.crashSide = st.lean < -0.05 ? -1 : 1; }
   camera.updateProjectionMatrix();
 
   for (const m of modules) safe(m, 'update', ctx, sdt, dt);

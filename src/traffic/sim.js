@@ -11,10 +11,11 @@ const PAINTS = [[0.82, 0.83, 0.84], [0.82, 0.83, 0.84], [0.32, 0.34, 0.36], [0.0
 const TRUCK = [[0.8, 0.8, 0.8], [0.4, 0.015, 0.015], [0.02, 0.09, 0.32], [0.6, 0.36, 0.02], [0.03, 0.2, 0.09]];
 const WHITE = [0.85, 0.85, 0.85], TAXI = [0.86, 0.46, 0.012];
 const MIX = {
-  city: { sedan: 4, suv: 3, hatch: 3, van: 2, bus: 1.3, boxtruck: 1, moto: 1.5, pickup: 0.6, truck: 0.3 },
-  metro_ny: { taxi: 6, sedan: 3, suv: 3, van: 1.6, bus: 1.3, boxtruck: 1.2, pickup: 0.8, hatch: 0.6, moto: 0.6 },
-  road: { sedan: 3, suv: 3, hatch: 2.4, pickup: 2.2, van: 1.3, truck: 2.4, boxtruck: 1.3, bus: 0.7, moto: 1.4 },
+  city: { sedan: 3, coupe: 0.7, estate: 1.3, suv: 3, hatch: 3, van: 2, bus: 1.3, boxtruck: 1, moto: 1.5, pickup: 0.6, truck: 0.3 },
+  metro_ny: { taxi: 6, sedan: 2.4, coupe: 0.6, estate: 0.5, suv: 3, van: 1.6, bus: 1.3, boxtruck: 1.2, pickup: 0.8, hatch: 0.6, moto: 0.6 },
+  road: { sedan: 2.2, coupe: 0.8, estate: 1.3, suv: 3, hatch: 2.2, pickup: 2.2, van: 1.3, truck: 2.4, boxtruck: 1.3, bus: 0.7, moto: 1.4 },
 };
+const BOX = [[0.32, 0.07, 0.03], [0.03, 0.12, 0.3], [0.05, 0.2, 0.16], [0.5, 0.5, 0.5], [0.42, 0.24, 0.02]]; // shipping containers
 const CITY = new Set(['coast_rio', 'paris', 'japan']);
 
 export function createSim(ctx, models) {
@@ -27,8 +28,8 @@ export function createSim(ctx, models) {
   }
   applyQuality();
   const pool = [];
-  // two extra records are reserved for the police cars
-  for (let i = 0; i < POOL + 2; i++) pool.push({ id: i, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0 });
+  // the last records are reserved for the police: two cars, three motorcycles
+  for (let i = 0; i < POOL + 5; i++) pool.push({ id: i, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0, trailer: 'trailer', acc: 0, down: 0, hurt: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, oldV: 0, oldLatV: 0 });
   const cars = pool.slice(0, POOL), cops = pool.slice(POOL);
   const gaps = { '1:0': 0, '1:1': 0, '-1:0': 0, '-1:1': 0 };
   let backWait = 0, quiet = 0, level = state.options?.transito || 'normal';
@@ -63,15 +64,17 @@ export function createSim(ctx, models) {
     if (behind) c.cruise = Math.max(c.cruise, 27);
     c.v = c.cruise; c.jit = rnd(-0.35, 0.35) * (heavy ? 0.4 : 1); if (type === 'moto') c.jit = rnd(-0.9, 0.9);
     c.latT = laneLat(half, n, lane, dir) + c.jit; c.lat = c.prevLat = c.latT; c.latV = 0;
-    c.brake = c.ind = c.indT = c.lean = c.yieldT = 0; c.pass = false; c.curveV = 99; c.spin = Math.random() * 6;
+    c.brake = c.ind = c.indT = c.lean = c.yieldT = c.acc = c.down = c.hurt = c.pitch = c.pitchV = c.roll = c.rollV = c.steer = 0; c.oldV = c.v; c.oldLatV = 0; c.pass = false; c.curveV = 99; c.spin = Math.random() * 6;
     const P = type === 'taxi' ? TAXI : type === 'bus' || type === 'van' ? WHITE : heavy ? TRUCK[(Math.random() * TRUCK.length) | 0] : PAINTS[(Math.random() * PAINTS.length) | 0];
-    for (let i = 0; i < 3; i++) { c.paint[i] = P[i]; c.trailerPaint[i] = WHITE[i]; }
+    if (type === 'truck') { const k = Math.random(); c.trailer = k < 0.5 ? 'trailer' : k < 0.78 ? 'container' : 'tanker'; }
+    const Q = c.trailer === 'container' ? BOX[(Math.random() * BOX.length) | 0] : WHITE;
+    for (let i = 0; i < 3; i++) { c.paint[i] = P[i]; c.trailerPaint[i] = Q[i]; }
     return c;
   }
 
   // the rider's option scales the density of the place he is in
   const density = () => { const d = ctx.stageTraffic; return level === 'nenhum' ? 0 : level === 'leve' ? d * 0.35 : level === 'pesado' ? clamp(d * 1.6, 0.8, 1.25) : d; };
-  const spacing = (dir, k) => { const d = clamp(density(), 0.05, 1.25); return (level === 'leve' ? 1.35 : 1) * (dir > 0 ? 620 - 350 * d : 600 - 330 * d) * k * (1 + clamp((state.speed - 55) / 110, 0, 0.55)); }; // a little more air at top speed
+  const spacing = (dir, k) => { const d = clamp(density(), 0.05, 1.25); return (level === 'leve' ? 1.35 : 1) * (dir > 0 ? 440 - 235 * d : 380 - 220 * d) * k * (1 + clamp((state.speed - 55) / 110, 0, 0.45)); }; // a little more air at top speed
 
   function reset() {
     for (const c of pool) c.active = false;
@@ -137,7 +140,7 @@ export function createSim(ctx, models) {
   function clear(c, lat, back, front) {
     const w = c.halfW + 0.7;
     for (const o of pool) {
-      if (!o.active || o === c || Math.abs(o.lat - lat) > w + o.halfW) continue;
+      if (!o.active || o.down || o === c || Math.abs(o.lat - lat) > w + o.halfW) continue;
       const d = (o.s - c.s) * c.dir;
       if (o.dir !== c.dir) { if (d > -5 && d < front + (c.v + o.v) * 4) return false; }
       else if (d > -back - o.halfL && d < front + o.halfL) return false;
@@ -184,7 +187,8 @@ export function createSim(ctx, models) {
         const f = 2 * (1 - (gap / Math.max(lead, 0.5)) ** 2);
         acc = Math.min(acc, clamp(f, -11, 2));
       }
-      c.v = Math.max(0, c.v + acc * dt);
+      if (c.hurt > 0) { c.hurt -= dt; acc = Math.min(acc, -5.5); if (c.hurt > 4) c.latV += (Math.random() - 0.5) * 9 * dt; } // struck by a police vehicle: stops
+      c.acc = acc; c.v = Math.max(0, c.v + acc * dt);
       c.brake += ((acc < -0.9 ? 1 : 0) - c.brake) * Math.min(1, dt * 14);
       c.s += c.dir * c.v * dt;
 
@@ -220,15 +224,21 @@ export function createSim(ctx, models) {
   return { pool, cars, cops, reset, step, spawn, setLevel, fades, applyQuality };
 }
 
+// what the last positive sweptHit found: side = the flanks met, otherwise a bumper; t = moment inside the frame
+export const hitInfo = { t: 0, side: false };
 // Exact swept test in (s, lat): does the rider's box touch the vehicle's box at any time during the frame?
 export function sweptHit(ds0, ds1, dl0, dl1, H, W) {
-  let t0 = 0, t1 = 1;
+  let t0 = 0, t1 = 1, tl = -1, ts = -1;
   for (let k = 0; k < 2; k++) {
     const a = k ? dl0 : ds0, b = k ? dl1 : ds1, R = k ? W : H, d = b - a;
     if (Math.abs(d) < 1e-9) { if (Math.abs(a) >= R) return false; continue; }
     let u = (-R - a) / d, v = (R - a) / d; if (u > v) { const q = u; u = v; v = q; }
+    if (k) tl = u; else ts = u;
     if (u > t0) t0 = u; if (v < t1) t1 = v;
     if (t0 >= t1) return false;
   }
+  // the axis that closed last is the face that touched; a bumper clipped by less than 0.38 m only glances
+  const over = W - Math.abs(dl0 + (dl1 - dl0) * t0);
+  hitInfo.t = t0; hitInfo.side = tl > ts || (over < 0.38 && Math.abs(dl0 + (dl1 - dl0) * t0) > 0.25);
   return true;
 }

@@ -4,7 +4,7 @@
 // debris rushes in 3.4 to 5.0, visor breaks at 5.0, black at 5.2.
 import * as THREE from 'three';
 import { V, lerp, clamp, smooth, blob, lathe, Batch, setFrag } from './geo.js';
-import { SLOT, slotted, crashUniform } from './themes.js';
+import { SLOT, slotted, crashUniform, wallUniform } from './themes.js';
 import { glassPoint } from './chassis.js';
 
 const rng = (s) => () => ((s = (s * 48271) % 2147483647) / 2147483647);
@@ -148,6 +148,17 @@ export function createWreck(ctx, mats, camera) {
     const [p, r] = saved.get(o), k = Math.max(0, t - rel), d = (1 - Math.exp(-k * 0.4)) / 0.4; o.position.copy(p); o.quaternion.copy(r); if (k <= 0) return;
     o.position.x += vel[0] * d; o.position.y += vel[1] * d + g * k * k; o.position.z += vel[2] * d; o.rotateX(spin[0] * k); o.rotateY(spin[1] * k); o.rotateZ(spin[2] * k);
   };
+  // the vehicle in front, as a flat face the debris cannot cross (ctx.crashTarget, world space, set by the traffic module)
+  const wc = V(0, 0, 0), wn = V(0, 0, 0), wr = V(0, 0, 0), view = new THREE.Matrix4();
+  function wall() {
+    const c = ctx.crashTarget, st = ctx.state; wallUniform.uWallN.value.w = 0;
+    if (!c || c.kind !== 'front' || st.crashCause !== 'front') return;
+    camera.updateWorldMatrix(true, false); view.copy(camera.matrixWorld).invert();
+    const h = Math.atan(ctx.road.dx(st.s)), to = Math.sign(-c.z) || 1; // towards the rider, along the road
+    wn.set(-Math.sin(h) * to, 0, Math.cos(h) * to); wr.set(Math.cos(h) * to, 0, Math.sin(h) * to);
+    wc.set(c.x, c.y, c.z).addScaledVector(wn, c.halfL).applyMatrix4(view); wn.transformDirection(view); wr.transformDirection(view);
+    wallUniform.uWallC.value.set(wc.x, wc.y, wc.z, c.halfW); wallUniform.uWallN.value.set(wn.x, wn.y, wn.z, c.height); wallUniform.uWallR.value.copy(wr);
+  }
   function show(on) { group.visible = face.visible = on; }
 
   return {
@@ -159,7 +170,7 @@ export function createWreck(ctx, mats, camera) {
       screens.forEach((m) => m.removeFromParent()); screens = [];
       for (const s of [parts.tftDigital, gauges.tft]) { const m = add(s.geometry, crackMaterial(dashCrack, 0.62, 0.58), s, 5); m.position.z = 0.0006; m.userData.at = 1.2; m.userData.speed = 1.1; screens.push(m); }
       mirrors.heads.forEach((h, i) => { const s = h.children.find((c) => c.name === 'mirrorGlass'), gg = s.geometry.clone(), p = gg.attributes.position, uv = gg.attributes.uv; for (let j = 0; j < p.count; j++) uv.setXY(j, p.getX(j) / 0.14 + 0.5, p.getY(j) / 0.09 + 0.5); const m = add(gg, crackMaterial(mirrorCrack, 0.4, 0.5), h, 5); m.position.z = 0.0008; m.userData.at = 0.35 + i * 0.4; m.userData.speed = 1.6; screens.push(m); });
-      nodes = { heads: mirrors.heads, levers: parts.levers.map((l) => l.holder), pods: [digital, gauges.pod], glass: parts.glass, edge: parts.edge, decals: parts.screenDecal };
+      nodes = { heads: mirrors.heads, levers: parts.levers.map((l) => l.holder), pods: [digital, gauges.pod], glass: parts.glass, edge: parts.edge };
       saved.clear(); live = false; warm = 5; show(true);
     },
     get active() { return live; },
@@ -168,18 +179,18 @@ export function createWreck(ctx, mats, camera) {
       if (!nodes) return;
       if (!on) {
         if (live) { // put everything back
-          live = false; crashUniform.value = -1; sparkMat.uniforms.uT.value = -1; for (const [o, [p, q]] of saved) { o.position.copy(p); o.quaternion.copy(q); } saved.clear();
-          nodes.glass.visible = nodes.edge.visible = nodes.decals.visible = true; screens.forEach((m) => { m.material.uniforms.uGrow.value = 0; m.visible = false; }); show(false);
+          live = false; crashUniform.value = -1; wallUniform.uWallN.value.w = 0; sparkMat.uniforms.uT.value = -1; for (const [o, [p, q]] of saved) { o.position.copy(p); o.quaternion.copy(q); } saved.clear();
+          nodes.glass.visible = nodes.edge.visible = true; screens.forEach((m) => { m.material.uniforms.uGrow.value = 0; m.visible = false; }); show(false);
         } else if (warm > 0 && --warm === 0) { show(false); screens.forEach((m) => { m.visible = false; }); } // the first frames compiled every material
         return;
       }
       const t = st.phaseT, level = ctx.gfx?.level ?? 2, share = [0.4, 0.7, 1][level] ?? 1;
       if (!live) { live = true; show(true); screens.forEach((m) => { m.visible = true; }); swarms.forEach((o) => { const n = o.geometry.index.count; o.geometry.setDrawRange(0, Math.floor(n * share / 6) * 6); }); }
-      crashUniform.value = t; sparkMat.uniforms.uT.value = t; sparkMat.uniforms.uAsp.value = ctx.width / ctx.height;
+      wall(); crashUniform.value = t; sparkMat.uniforms.uT.value = t; sparkMat.uniforms.uAsp.value = ctx.width / ctx.height;
       amb.value = lerp(1, 0.25, ctx.night);
       // glass: a first hit, the web creeping, then it lets go
       glassCracks.uniforms.uGrow.value = t < 1.2 ? 0 : 0.10 + 0.26 * smooth(1.2, 1.32, t) + 0.70 * smooth(1.5, 2.15, t); cracks.visible = t < 2.2; shards.visible = t >= 2.2;
-      nodes.glass.visible = nodes.edge.visible = nodes.decals.visible = t < 2.2;
+      nodes.glass.visible = nodes.edge.visible = t < 2.2;
       screens.forEach((m) => { m.material.uniforms.uGrow.value = Math.max(0, t - m.userData.at) * m.userData.speed; m.material.uniforms.uAmb.value = amb.value; });
       // mirrors and levers snap off whole, the instruments hang from their loom
       nodes.heads.forEach((h, i) => { const s = h.userData.sd; loose(h, t, 0.75 + i * 0.55, [s * 0.045, 0.035, i ? 0.05 : -0.05], [0.35, s * 0.55, s * -0.4]); });

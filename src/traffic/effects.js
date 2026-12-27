@@ -69,18 +69,30 @@ export function createEffects(scene, mobile) {
     fragmentShader: `uniform float uK; varying float vL; varying vec3 vN; varying vec3 vV; void main() { float f = pow(abs(dot(normalize(vN), normalize(vV))), 1.6); float a = f * mix(0.55, 0.07, sqrt(vL)) * smoothstep(1.0, 0.75, vL); gl_FragColor = vec4(vec3(0.75, 0.86, 1.0) * a * uK, 1.0);${out}}`,
   }), 8);
 
-  let ng = 0, np = 0, nh = 0;
+  // --- smoke, steam and dust: soft puffs lit by the hour of the day
+  const K = quad(48, { iPos: 4, iCol: 4 }), day = { value: 1 };
+  const smoke = mk(K.g, new THREE.ShaderMaterial({
+    transparent: true, depthWrite: false, uniforms: { uFog: fog, uDay: day },
+    vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vP; varying vec4 vC;
+      void main() { vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0); vC = iCol; vP = position.xy; mv.xy += position.xy * iPos.w; gl_Position = projectionMatrix * mv; }`,
+    fragmentShader: `varying vec2 vP; varying vec4 vC; uniform float uDay;
+      void main() { float r = length(vP); if (r > 1.0) discard; float n = sin(vP.x * 6.0 + vC.w * 40.0) * sin(vP.y * 7.0 - vC.w * 23.0) * 0.16;
+      float a = smoothstep(1.0, 0.15, r + n) * vC.w; gl_FragColor = vec4(vC.rgb * uDay * (0.8 + 0.25 * vP.y), a);${out}}`,
+  }), 9);
+
+  let ng = 0, np = 0, nh = 0, nk = 0;
   const decal = (A, n, x, y, z, fx, fy, fz, hl, hw, r, g, b, w) => {
     A.iA.setXYZW(n, x, y, z, hl); A.iB.setXYZW(n, fx, fy, fz, hw); A.iC.setXYZW(n, r, g, b, w);
   };
   return {
-    fog, beam, discs, gain: 1, // gain dims everything drawn by a vehicle that is dissolving
-    begin() { ng = np = nh = 0; this.gain = 1; },
+    fog, day, beam, discs, gain: 1, // gain dims everything drawn by a vehicle that is dissolving
+    begin() { ng = np = nh = nk = 0; this.gain = 1; },
     glow(x, y, z, size, r, g, b) { if (ng >= CAP) return; G.a.iPos.setXYZW(ng, x, y, z, size); G.a.iCol.setXYZ(ng++, r * this.gain, g * this.gain, b * this.gain); },
     // f = unit forward vector of the decal, hl/hw half length and half width
     pool(x, y, z, fx, fy, fz, hl, hw, r, g, b, fan) { if (np < CAP) decal(P.a, np++, x, y, z, fx, fy, fz, hl, hw, r * this.gain, g * this.gain, b * this.gain, fan); },
     shadow(x, y, z, fx, fy, fz, hl, hw, k) { if (nh < 64) decal(H.a, nh++, x, y, z, fx, fy, fz, hl, hw, 0, 0, 0, k * this.gain); },
-    end() { flush(glow, G.a, ng); flush(pools, P.a, np); flush(shadows, H.a, nh); },
-    counts: () => [ng, np, nh], meshes: { glow, pools, shadows },
+    puff(x, y, z, size, r, g, b, a) { if (nk >= 48) return; K.a.iPos.setXYZW(nk, x, y, z, size); K.a.iCol.setXYZW(nk++, r, g, b, a); },
+    end() { flush(smoke, K.a, nk); flush(glow, G.a, ng); flush(pools, P.a, np); flush(shadows, H.a, nh); },
+    counts: () => [ng, np, nh], meshes: { glow, pools, shadows, smoke },
   };
 }

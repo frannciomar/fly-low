@@ -131,20 +131,29 @@ export function applySlots(t) {
 
 // Crash clock (state.phaseT, or -1). frag = pivot xyz, 1 + release time; fragV = velocity xyz, spin (negative: hidden until released).
 export const crashUniform = { value: -1 };
-const FRAG_HEAD = `attribute float slot; attribute vec4 frag, fragV; uniform vec3 uSlot[14]; uniform float uCrash;
+// Face of the vehicle that was hit, in view space: centre at road level + half width; normal towards the rider + height (0 = no wall).
+export const wallUniform = { uWallC: { value: new THREE.Vector4() }, uWallN: { value: new THREE.Vector4(0, 0, 1, 0) }, uWallR: { value: new THREE.Vector3(1, 0, 0) } };
+const FRAG_HEAD = `attribute float slot; attribute vec4 frag, fragV; attribute vec3 fragE; uniform vec3 uSlot[14]; uniform float uCrash; uniform vec4 uWallC, uWallN; uniform vec3 uWallR;
 mat3 fragRot(vec3 a, float t){ float c = cos(t), s = sin(t), k = 1.0 - c; return mat3(k*a.x*a.x+c, k*a.x*a.y+s*a.z, k*a.x*a.z-s*a.y, k*a.x*a.y-s*a.z, k*a.y*a.y+c, k*a.y*a.z+s*a.x, k*a.x*a.z+s*a.y, k*a.y*a.z-s*a.x, k*a.z*a.z+c); }`;
 const FRAG_NORMAL = `bool isFrag = uCrash >= 0.0 && frag.w > 1.01; float fragT = isFrag ? max(0.0, uCrash - frag.w + 1.0) : 0.0;
 mat3 fragR = mat3(1.0); if (fragT > 0.0) { fragR = fragRot(normalize(sin(frag.xyz * 517.0 + frag.w * 31.0) + 0.01), fragT * abs(fragV.w)); objectNormal = fragR * objectNormal; }`;
 const FRAG_POS = `if (fragT > 0.0) {
   float drift = (1.0 - exp(-fragT * 0.45)) / 0.45, rush = max(0.0, uCrash - 3.4); // debris keeps coming while the bike stops
-  transformed = frag.xyz + fragR * (transformed - frag.xyz) + fragV.xyz * drift; transformed.y -= 0.011 * fragT * fragT;
+  transformed = frag.xyz + fragR * (transformed + fragE - frag.xyz) + fragV.xyz * drift; transformed.y -= 0.011 * fragT * fragT;
+  if (uWallN.w > 0.0) { // debris meets the bodywork: it bounces back slower and is thrown aside, whole pieces at a time
+    vec3 q = (modelViewMatrix * vec4(frag.xyz + fragV.xyz * drift - vec3(0.0, 0.011 * fragT * fragT, 0.0), 1.0)).xyz - uWallC.xyz; float d = dot(q, uWallN.xyz) - 0.02;
+    if (d < 0.0 && abs(dot(q, uWallR)) < uWallC.w && dot(q, cross(uWallN.xyz, uWallR)) < uWallN.w) {
+      vec3 n = (vec4(uWallN.xyz, 0.0) * modelViewMatrix).xyz; transformed -= n / dot(n, n) * d * (1.35 + 0.4 * fract(frag.w * 57.0));
+      transformed.x += d * sign(frag.x + 0.0001) * -0.5; transformed.y -= d * 0.35 * fract(frag.w * 91.0);
+    }
+  }
   if (fragV.z > 0.0) { transformed.z += rush * rush * (0.05 + fragV.z * 0.9); transformed.y += rush * rush * 0.035; transformed.x *= 1.0 - rush * 0.12; }
-} else if (isFrag) transformed += sin(uCrash * vec3(71.0, 83.0, 67.0) + frag.w * 50.0) * 0.0014 * exp(-uCrash * 1.3);
+} else if (isFrag) transformed += fragE * step(0.45, uCrash) + sin(uCrash * vec3(71.0, 83.0, 67.0) + frag.w * 50.0) * 0.0005 * exp(-uCrash * 1.3);
 if (fragV.w < 0.0 && fragT <= 0.0) transformed = frag.xyz;`;
 /** Material patch shared by the whole cockpit: theme colours and break-up. */
 export function slotted(m, more = null) {
   m.onBeforeCompile = (s) => {
-    s.uniforms.uSlot = slotUniform; s.uniforms.uCrash = crashUniform;
+    s.uniforms.uSlot = slotUniform; s.uniforms.uCrash = crashUniform; Object.assign(s.uniforms, wallUniform);
     s.vertexShader = s.vertexShader.replace('#include <common>', `#include <common>\n${FRAG_HEAD}`)
       .replace('#include <color_vertex>', '#include <color_vertex>\nif (slot > 0.5) vColor.rgb *= uSlot[int(slot + 0.5)];')
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>\n${FRAG_NORMAL}`)

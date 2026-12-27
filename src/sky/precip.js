@@ -5,11 +5,13 @@
 import * as THREE from 'three';
 import { FOG_GLSL, fogData } from './fog.js';
 import { createBeads } from './beads.js';
+import { ADAPT } from './post.js';
 
 export const FX_LAYER = 2;
 const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
 const hash = (n) => { const x = Math.sin(n * 127.1 + 11.7) * 43758.5453; return x - Math.floor(x); };
 const wrap = (x, m) => ((x % m) + m) % m;
+const mix = (a, b, t) => a + (b - a) * t;
 
 // instances per level: baixa, media, alta
 const COUNT = {
@@ -33,10 +35,12 @@ const STREAK_VERT = /* glsl */`
 attribute vec3 aBase;
 uniform vec4 uRoof; // sheltered stretch: metres ahead from, to | centre x from the eye, half width
 uniform vec3 uBox, uOrg, uOffset, uEye, uVel;
-uniform float uShutter, uWidth, uSway, uTime, uNearFade, uMinPx;
-varying vec2 vQ; varying float vA; varying float vSeed; varying vec3 vC;
+uniform float uShutter, uWidth, uSway, uTime, uNearFade, uMinPx, uFloor, uRound;
+uniform sampler2D tEye; uniform float uKey;
+varying vec2 vQ; varying float vA; varying float vSeed; varying vec3 vC; varying float vZ;
 ${LIT}
 void main() {
+  vZ = 1.0;
   vec3 p = mod(aBase * uBox + uOffset, uBox) - uBox * uOrg;
   p.xy += uSway * vec2(sin(uTime * 1.7 + aBase.y * 40.0), cos(uTime * 1.3 + aBase.x * 40.0));
   vec4 h = viewMatrix * vec4(uEye + p, 1.0);
@@ -57,11 +61,25 @@ void main() {
   vec3 q = mix(t.xyz - ax * w * 0.5, h.xyz + ax * w * 0.5, position.y) + side * (position.x - 0.5) * w;
   vQ = position.xy; vSeed = aBase.x * 91.0;
   float far = uBox.z * uOrg.z;
-  vA = smoothstep(uNearFade * 0.3, uNearFade, z) * smoothstep(far, far * 0.6, z) * min(1.0, uWidth / (uMinPx * z) + 0.35);
-  vC = waterLight(p);
+  // drops coming straight at the eye would read as stars: they fade out around the point we ride to
+  float end = mix(smoothstep(0.02, 0.20, sl), 1.0, uRound);
+  vA = smoothstep(uNearFade * 0.3, uNearFade, z) * smoothstep(far, far * 0.6, z) * min(1.0, uWidth / (uMinPx * z) + uFloor) * end;
+  vC = waterLight(p) * ${ADAPT};
+  vZ = -q.z;
   gl_Position = projectionMatrix * vec4(q, 1.0);
 }`;
-const DROP_FRAG = /* glsl */`
+// Falling water and snow are drawn on the finished picture (the blur of the road would smear them), so
+// they look up for themselves what stands in front of them.
+const HIDE = /* glsl */`
+uniform sampler2D tDepth; uniform vec2 uRes, uNF; varying float vZ;
+float clearOf() {
+  float d = textureLod(tDepth, gl_FragCoord.xy / uRes, 0.0).x;
+  return clamp((uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)) - vZ) * 2.0, 0.0, 1.0);
+}`;
+const OUT = /* glsl */`
+  #include <tonemapping_fragment>
+  #include <colorspace_fragment>`;
+const DROP_FRAG = /* glsl */`${HIDE}
 uniform float uAlpha, uRound;
 varying vec2 vQ; varying float vA; varying float vSeed; varying vec3 vC;
 void main() {
@@ -69,19 +87,19 @@ void main() {
   // a falling drop is a tiny lens: bright core, soft tail
   float core = 1.0 - c.x * c.x;
   float a = mix(core * smoothstep(0.0, 0.75, vQ.y) * (1.0 - smoothstep(0.93, 1.0, vQ.y)), smoothstep(1.0, 0.15, length(c)), uRound);
-  gl_FragColor = vec4(vC * (1.0 + 0.5 * core * vQ.y * (1.0 - uRound)), a * vA * uAlpha);
+  gl_FragColor = vec4(vC * (1.0 + 0.5 * core * vQ.y * (1.0 - uRound)), a * vA * uAlpha * clearOf());${OUT}
 }`;
 // one quad = a handful of distant drops
-const SHEET_FRAG = /* glsl */`
+const SHEET_FRAG = /* glsl */`${HIDE}
 uniform float uAlpha;
 varying vec2 vQ; varying float vA; varying float vSeed; varying vec3 vC;
 float h(float n) { return fract(sin(n) * 43758.5453); }
 void main() {
-  float x = vQ.x * 6.0, id = floor(x) + floor(vSeed) * 7.0, f = abs(fract(x) - 0.5) * 2.0;
-  float y = fract(vQ.y * 1.6 + h(id * 1.7));
-  float a = (1.0 - f) * smoothstep(0.0, 0.35, y) * smoothstep(1.0, 0.75, y) * (0.25 + 0.75 * h(id * 3.1));
-  a *= smoothstep(0.0, 0.15, vQ.y) * smoothstep(1.0, 0.85, vQ.y);
-  gl_FragColor = vec4(vC, a * vA * uAlpha);
+  float x = vQ.x * 11.0, id = floor(x) + floor(vSeed) * 7.0, f = abs(fract(x) - 0.5) * 2.0;
+  float y = fract(vQ.y * 1.15 + h(id * 1.7));
+  float a = (1.0 - f) * smoothstep(0.0, 0.45, y) * smoothstep(1.0, 0.6, y) * (0.25 + 0.75 * h(id * 3.1));
+  a *= smoothstep(0.0, 0.25, vQ.y) * smoothstep(1.0, 0.75, vQ.y);
+  gl_FragColor = vec4(vC, a * vA * uAlpha * clearOf());${OUT}
 }`;
 
 const SPLASH_VERT = /* glsl */`
@@ -103,7 +121,7 @@ void main() {
   vec3 right = vec3(viewMatrix[0][0], viewMatrix[1][0], viewMatrix[2][0]);
   vQ = vec2(position.x * 2.0 - 1.0, position.y);
   vC = waterLight(w - uEye);
-  vA = smoothstep(L, L * 0.55, d) * (d > uRoof.x && d < uRoof.y ? 0.0 : 1.0);
+  vA = smoothstep(L, L * 0.55, d) * smoothstep(2.0, 8.0, d) * (d > uRoof.x && d < uRoof.y ? 0.0 : 1.0);
   w += right * vQ.x * 0.085 * s + vec3(0.0, vQ.y * 0.10 * s, 0.0);
   gl_Position = projectionMatrix * viewMatrix * vec4(w, 1.0);
 }`;
@@ -169,17 +187,20 @@ export function createPrecip(scene, noise) {
   const vl = { value: [0, 1, 2, 3].map(() => new THREE.Vector4()) };
   const shared = { uAmb: v(), uLamp: v(), uFwd: v(), uVL: vl, uEye: v(), uTime: n(), uRoof: { value: new THREE.Vector4(0, 0, 0, 0) } };
   // tunnels and galleries of the world module, if it offers them
-  let roofs = [];
-  import('../world/biomes.js').then((m) => { roofs = [['fjord_norway', m.TUNNEL], ['alps_snow', m.GALLERY]].filter((r) => r[1]); }).catch(() => {});
+  let roofAt = () => null, tunnelAt = () => true;
+  import('../world/biomes.js').then((m) => { if (m.roofAt) roofAt = m.roofAt; if (m.tunnelAt) tunnelAt = m.tunnelAt; }).catch(() => {});
   function shelter(ctx, s, eyeX) {
     const R = shared.uRoof.value.set(0, 0, 0, 0);
-    for (const [biome, t] of roofs) {
-      const a = s + 45 - (wrap(s + 45, t.period) - t.at), b = a + t.len;
-      if (a < s + 80 && b > s - 6 && ctx.route.at(a + 1).stage.biome === biome) R.set(a - s, b - s, ctx.road.x(s + 8) - eyeX, ctx.road.halfWidth(s) + 3.5);
-    }
-    return R;
+    let t = null;
+    for (let d = 0; d <= 80 && !t; d += 20) t = roofAt(s + d, d ? 0 : 6); // the one overhead, or the next within reach of the rain
+    if (!t) return R;
+    const a = t[0] - s, b = t[1] - s, mid = Math.min(Math.max(a, 0) + 12, b);
+    // under a mountain there is no open side: nothing falls between the portals, however the bore bends
+    const closed = a < 0 && tunnelAt(ctx.route.at(s).stage.biome, s, 6);
+    return R.set(a, b, ctx.road.x(s + mid) - eyeX, closed ? 1e4 : ctx.road.halfWidth(s + mid) + 3.5);
   }
-  const all = [];
+  const all = [], air = new THREE.Scene(), inAir = [];
+  const sees = { tDepth: { value: null }, tEye: { value: null }, uKey: n(0.16), uRes: { value: new THREE.Vector2(1, 1) }, uNF: { value: new THREE.Vector2(0.25, 6000) } };
 
   function mesh(name, vert, frag, geo, uniforms, order) {
     const m = new THREE.Mesh(geo, new THREE.ShaderMaterial({
@@ -205,13 +226,15 @@ export function createPrecip(scene, noise) {
   function streaks(name, frag, count, box, org, o, order) {
     const u = {
       uBox: { value: new THREE.Vector3(...box) }, uOrg: { value: new THREE.Vector3(...org) }, uOffset: v(), uVel: v(), uShutter: n(),
-      uWidth: n(o.width), uSway: n(o.sway || 0), uNearFade: n(o.near), uMinPx: n(o.px), uAlpha: n(1), uRound: n(o.round || 0),
+      uWidth: n(o.width), uSway: n(o.sway || 0), uNearFade: n(o.near), uMinPx: n(o.px), uAlpha: n(1), uRound: n(o.round || 0), uFloor: n(o.floor ?? 0.35),
     };
-    return { m: mesh(name, STREAK_VERT, frag, random(count), u, order), u, box: u.uBox.value };
+    const m = mesh(name, STREAK_VERT, frag, random(count), { ...sees, ...u }, order);
+    m.material.depthTest = false; m.material.toneMapped = true; m.layers.set(0); air.add(m); inAir.push(m);
+    return { m, u, box: u.uBox.value };
   }
   const max = (k) => COUNT[k][2];
-  const drops = streaks('rain', DROP_FRAG, max('drops'), [22, 12, 30], [0.5, 0.42, 0.95], { width: 0.0055, near: 1.3, px: 0.0015 }, 60);
-  const sheets = streaks('sheets', SHEET_FRAG, max('sheets'), [64, 26, 74], [0.5, 0.36, 1.0], { width: 0.42, near: 12, px: 0.004 }, 54);
+  const drops = streaks('rain', DROP_FRAG, max('drops'), [22, 12, 30], [0.5, 0.42, 0.95], { width: 0.0040, near: 4.6, px: 0.0012, floor: 0.16 }, 60);
+  const sheets = streaks('sheets', SHEET_FRAG, max('sheets'), [64, 26, 74], [0.5, 0.36, 1.0], { width: 0.55, near: 15, px: 0.004 }, 54);
   const snow = streaks('snow', DROP_FRAG, max('snow'), [26, 13, 34], [0.5, 0.40, 0.95], { width: 0.028, near: 1.4, px: 0.0011, sway: 0.25, round: 1 }, 60);
 
   const su = { uRX: v(), uRY: v(), uTravel: n(), uHalf: n(6), uAlpha: n(1) };
@@ -283,24 +306,37 @@ export function createPrecip(scene, noise) {
       w.shelter = roof.y > 0 && roof.x < 0 ? Math.min(1, -roof.x / 6, roof.y / 6) : 0;
       shared.uTime.value = time % 1000; shared.uEye.value.copy(p); shared.uAmb.value.copy(light.ambient); shared.uLamp.value.copy(light.lamp);
       const ts = st.timeScale;
-      // beyond 80 m/s streaks stop growing: longer ones would freeze into static lines
-      const sh = Math.min(1, 80 / Math.max(k, 1)) * ts;
       const slow = st.slowmo;
       calm = 1 - 0.88 * slow;
-      drops.u.uRound.value = slow; drops.u.uWidth.value = 0.0055 * (1 + 1.6 * slow);
+      drops.u.uRound.value = slow; drops.u.uWidth.value = 0.0040 * (1 + 2.6 * slow);
+      // What the eye keeps of a falling drop leans with speed but never turns into a tunnel of lines.
+      const lean = 24 * (1 - Math.exp(-k / 24)), gloom = 0.55 + 0.45 * light.dark;
       vel.set(light.wind, -9.5, k + 1.5);
       beads.move(vel.x * calm, vel.y * calm, vel.z * calm, dt, dx, dy);
-      run(drops, COUNT.drops, level, w.rain, 0.026 * sh * (1 - 0.97 * slow), 0.72 + 0.2 * slow, dt, dx, dy);
-      run(sheets, COUNT.sheets, level, clamp(w.rain * 1.3 - 0.2), 0.034 * sh + 0.05 * ts * Math.max(0, 1 - k / 40), 0.46 * (1 - 0.65 * slow), dt, dx, dy);
+      run(drops, COUNT.drops, level, w.rain, 0.036 * ts * (1 - 0.97 * slow), mix(0.80, 0.92, slow) * mix(gloom, 1, slow), dt, dx, dy);
+      drops.u.uVel.value.z = mix(lean, vel.z, slow); drops.u.uVel.value.y = -14;
+      run(sheets, COUNT.sheets, level, clamp(w.rain * 1.3 - 0.2), 0.105 * ts, 0.30 * gloom * (1 - 0.65 * slow), dt, dx, dy);
+      sheets.u.uVel.value.z = lean * 0.8; sheets.u.uVel.value.y = -15;
       vel.set(light.wind * 0.5 + 0.6, -1.5, k);
-      run(snow, COUNT.snow, level, w.snow, 0.012 * sh * (1 - 0.9 * slow), 0.85, dt, dx, dy);
+      run(snow, COUNT.snow, level, w.snow, 0.013 * ts * (1 - 0.9 * slow), 0.85, dt, dx, dy);
+      snow.u.uVel.value.z = mix(lean, vel.z, slow); snow.u.uVel.value.y = -3.5;
 
       splash.visible = w.rain > 0.04;
       if (splash.visible) {
         fit('x', ctx.road, st.s, su.uRX.value); fit('y', ctx.road, st.s, su.uRY.value);
-        su.uTravel.value = travel; su.uHalf.value = ctx.road.halfWidth(st.s) + 0.8; su.uAlpha.value = 0.75 * clamp(w.rain * 2);
+        su.uTravel.value = travel; su.uHalf.value = ctx.road.halfWidth(st.s) + 0.8; su.uAlpha.value = 0.46 * clamp(w.rain * 2);
         splash.geometry.instanceCount = Math.floor(COUNT.splashes[level] * clamp(0.15 + w.rain));
       }
+    },
+
+    // on the finished picture, before the cockpit
+    air(renderer, camera, target, eye, near, force) {
+      if (!force && !inAir.some((m) => m.visible)) return;
+      sees.tDepth.value = target.depthTexture; sees.tEye.value = eye.tEye.value; sees.uKey.value = eye.uKey.value;
+      renderer.getDrawingBufferSize(sees.uRes.value); sees.uNF.value.set(near, camera.far);
+      const mask = camera.layers.mask; camera.layers.set(0);
+      renderer.setRenderTarget(null); renderer.render(air, camera);
+      camera.layers.mask = mask;
     },
 
     // after every module has moved its objects
@@ -318,6 +354,7 @@ export function createPrecip(scene, noise) {
       const cur = w.rain * 0.42;
       for (let i = COUNT.curtains[level] - 1; i >= 0 && cur > 0.02; i--) {
         const sp = 34, id = Math.ceil((s + 80) / sp) + i, d = id * sp - s;
+        if (roofAt(id * sp, 14)) continue;
         puff(r.x(id * sp) + (hash(id) - 0.5) * 60 + Math.sin(time * 0.21 + id) * 14, r.y(id * sp) + 15, -d, 70 + 40 * hash(id + 3), 46,
           cur * clamp((d - 78) / 25) * clamp((80 + COUNT.curtains[level] * sp - d) / 40), hash(id + 5) * 5, 1);
       }
@@ -325,7 +362,7 @@ export function createPrecip(scene, noise) {
       const fog = clamp(w.fog * 0.85 + w.rain * 0.22 + w.storm * 0.12 - 0.05), nb = COUNT.banks[level], sp = level === 0 ? 46 : 27;
       for (let i = nb - 1; i >= 0 && fog > 0.02; i--) {
         const id = Math.ceil((s + 6) / sp) + i, d = id * sp - s, g = hash(id * 1.7);
-        if (d > shared.uRoof.value.x - 12 && d < shared.uRoof.value.y + 12) continue;
+        if (roofAt(id * sp, 12)) continue;
         const low = g < 0.45, side = hash(id + 9) - 0.5;
         const h = low ? 3.2 + 2 * g : 7 + 5 * g, wd = (low ? 26 : 44) + 24 * hash(id + 4);
         const a = fog * (low ? 0.62 : 0.5) * clamp((d - 5) / 16) * clamp((nb * sp - d) / (sp * 1.5));
@@ -340,10 +377,11 @@ export function createPrecip(scene, noise) {
           const c = near[i];
           if (lights < 4 && c.fz > 0.2 && lamp > 0.05 && c.z < -2) vl.value[lights++].set(c.x + c.fx * 2.4 - eye.x, c.y + 0.7 - eye.y, c.z + c.fz * 2.4, 2.2 * lamp);
           if (wet <= 0.03) continue;
+          const carried = roofAt(s - c.z, -25) ? 0.2 : 1; // tyres soon run dry under a roof
           for (let j = K - 1; j >= 0; j--) {
             const u = (j + ((time * 3.1 + i * 0.37) % 1)) / K, back = 1.8 * c.big + u * 9 * c.big, z = c.z - c.fz * back;
             puff(c.x - c.fx * back + W.wind * u * 0.12, c.y + (0.45 + 0.8 * u) * c.big, z, (1.9 + 3.2 * u) * c.big, (1.0 + 2.1 * u) * c.big,
-              wet * 0.8 * (1 - u) * Math.min(1, u * 7 + 0.25) * clamp((-z - 0.8) / 3) * clamp((130 + c.z) / 40), j * 1.3 + i * 0.4, 2);
+              wet * 0.8 * carried * (1 - u) * Math.min(1, u * 7 + 0.25) * clamp((-z - 0.8) / 3) * clamp((130 + c.z) / 40), j * 1.3 + i * 0.4, 2);
           }
         }
       }

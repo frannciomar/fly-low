@@ -46,7 +46,17 @@ function normalTex(size, height, metres, k) {
 
 export function createMaterials() {
   const P = (o) => slotted(new THREE.MeshPhysicalMaterial({ vertexColors: true, ...o }));
-  const S = (o) => slotted(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }));
+  const S = (o, more) => slotted(new THREE.MeshStandardMaterial({ vertexColors: true, ...o }), more);
+  const wind = { uWind: { value: 0 }, uWindT: { value: 0 } }; // sleeves: ripples that run back along the arm
+  const flutter = (s) => {
+    Object.assign(s.uniforms, wind);
+    s.vertexShader = s.vertexShader.replace('#include <common>', '#include <common>\nuniform float uWind, uWindT;')
+      .replace('#include <begin_vertex>', `#include <begin_vertex>
+        float wp = position.z * 118.0 - uWindT * 46.0 + position.x * 60.0, wq = position.z * 61.0 - uWindT * 29.0 - position.y * 75.0, wa = uWind * smoothstep(0.0, 0.07, position.z);
+        transformed += normal * wa * (sin(wp) * 0.0016 + sin(wq) * 0.0022);`)
+      .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
+        { float a = uWind * smoothstep(0.0, 0.07, position.z); objectNormal.z -= a * (cos(position.z * 118.0 - uWindT * 46.0 + position.x * 60.0) * 0.20 + cos(position.z * 61.0 - uWindT * 29.0 - position.y * 75.0) * 0.16); }`);
+  };
   const nv = (x) => new THREE.Vector2(x, x);
 
   const leather = normalTex(256, (u, v) => Math.min(1, cells(u * 26, v * 26, 26) * 3) * 0.7 + noise(u * 8, v * 8, 8) * 0.9, 0.05, 2.2);
@@ -77,6 +87,6 @@ export function createMaterials() {
     chrome: S({ color: 0xffffff, roughness: 0.1, metalness: 1, envMapIntensity: 1.5 }),
     rubber: S({ color: 0xffffff, roughness: 0.88, metalness: 0, normalMap: knurl, normalScale: nv(0.9) }),
     glove: S({ color: 0xffffff, roughness: 0.55, metalness: 0, normalMap: leather, normalScale: nv(0.55) }),
-    textile: S({ color: 0xffffff, roughness: 0.86, metalness: 0, normalMap: weave, normalScale: nv(0.7) }),
+    textile: S({ color: 0xffffff, roughness: 0.86, metalness: 0, normalMap: weave, normalScale: nv(0.7) }, flutter), wind,
   };
 }

@@ -3,26 +3,28 @@ import * as THREE from 'three';
 import { GAME_NAME } from '../config.js';
 import { V, lerp, clamp, smooth, mat4, grid, sweep, Batch, bakeAO, setDetail } from './geo.js';
 import { createMaterials } from './materials.js';
-import { TFT_W, TFT_H, FORK_X, buildFairing, buildFrame, buildGlassEdge, glassGeometry, glassMaterial, glassPoint, buildNacelle, buildTank, buildYoke, BLACK } from './chassis.js';
+import { TFT_W, TFT_H, FORK_X, buildFairing, buildFrame, buildGlassEdge, glassGeometry, glassMaterial, buildNacelle, buildTank, buildYoke, DROPS } from './chassis.js';
 import { LEVER_AT, leverGeometry, buildControls, buildGrip, buildHand, buildArm, WRIST, ELBOW, buildReachFingers } from './controls.js';
 import { createMirrors } from './mirrors.js';
 import { createDash } from './dash.js';
 import { createGauges, LCD_W, LCD_H } from './gauges.js';
 import { createWreck, breakRules } from './wreck.js';
+import { createVisor } from './visor.js';
+import { createKeychain } from './keychain.js';
 import { themeOf, applySlots } from './themes.js';
 
 // Layout keys: portrait phone (0) -> 16:9 desktop (1). Camera space, metres.
 const LAYOUT = {
   pitch: [0, 0.085], bodyX: [1, 1.1],
   dash: [[0, -0.200, -0.555], [0, -0.200, -0.555]], dashScale: [0.52, 0.50], // life size: a 145 mm wide display
-  yoke: [[0, -0.272, -0.405], [0, -0.272, -0.42]], yokeScale: [0.98, 1.0],
-  hand: [[0.226, -0.288, -0.42], [0.30, -0.278, -0.42]], handScale: [0.9, 1.0],
+  yoke: [[0, -0.298, -0.452], [0, -0.284, -0.44]], yokeScale: [0.88, 1.0],
+  hand: [[0.205, -0.312, -0.466], [0.30, -0.290, -0.44]], handScale: [0.88, 1.0],
   handRot: [[0.1, 0.40, 0.12], [0.06, 0.32, 0.10]], // tilt, sweep, droop
   mirror: [[0.207, -0.098, -0.5], [0.45, -0.13, -0.52]], mirrorScale: [0.9, 1.15],
 };
 const mix = (k, p) => (Array.isArray(LAYOUT[k][0]) ? LAYOUT[k][0].map((a, i) => lerp(a, LAYOUT[k][1][i], p)) : lerp(LAYOUT[k][0], LAYOUT[k][1], p));
 
-const CLASSIC_UP = 0.026, CLASSIC_SCALE = 0.92;
+const classicUp = (p) => lerp(0.036, 0.050, p), CLASSIC_SCALE = 0.91;
 
 function decalTexture() {
   const c = document.createElement('canvas'); c.width = 512; c.height = 96;
@@ -35,14 +37,26 @@ function decalTexture() {
 export function create(ctx) {
   const { events, camera, scene, rig } = ctx;
   const mats = createMaterials();
-  mats.edge = new THREE.MeshStandardMaterial({ color: 0xcfe4f2, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.5, depthWrite: false, envMapIntensity: 1.6 });
+  mats.edge = new THREE.MeshStandardMaterial({ color: 0xcfe4f2, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.30, depthWrite: false, envMapIntensity: 1.6 });
   const glassMat = glassMaterial(), gu = glassMat.userData.u;
   const decalMat = new THREE.MeshStandardMaterial({ map: decalTexture(), color: 0xf2f2ee, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
-  const bannerMat = new THREE.MeshBasicMaterial({ map: decalMat.map, transparent: true, opacity: 0.75, depthWrite: false, side: THREE.DoubleSide });
   const dash = createDash(ctx);
-  const tftMat = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.32, metalness: 0, emissive: 0xffffff, emissiveMap: dash.texture, emissiveIntensity: 1, toneMapped: false, envMapIntensity: 0.25 });
+  const tftMat = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.62, metalness: 0, emissive: 0xffffff, emissiveMap: dash.texture, emissiveIntensity: 1, toneMapped: false, envMapIntensity: 0.25 });
 
+  // water beading on the display: each drop is a small lens over the lit pixels
+  const wet = { uWet: { value: 0 } };
+  tftMat.onBeforeCompile = (s) => {
+    Object.assign(s.uniforms, wet);
+    s.fragmentShader = s.fragmentShader.replace('#include <common>', `#include <common>\nuniform float uWet;\n${DROPS}`).replace('#include <emissivemap_fragment>', `
+      vec2 eUv = vEmissiveMapUv; float glint = 0.0;
+      if (uWet > 0.01) { vec4 a = drops(eUv * vec2(0.15, 0.094) + 0.31, 0.0140, 0.0, uWet * 0.30, 1.0), b = drops(eUv * vec2(0.15, 0.094) + 0.77, 0.0075, 0.0, uWet * 0.34, 1.0);
+        vec2 o = a.z > 0.01 ? a.xy : b.xy; float c = max(a.z, b.z); eUv -= o * c * (a.z > 0.01 ? 0.020 : 0.010); glint = c * (1.0 - smoothstep(0.0, 0.40, length(o - vec2(-0.3, 0.4)))); totalEmissiveRadiance *= 1.0 - c * 0.25 * smoothstep(0.6, 1.0, length(o)); }
+      totalEmissiveRadiance *= texture2D(emissiveMap, clamp(eUv, 0.001, 0.999)).rgb; totalEmissiveRadiance += glint * 0.35;`);
+  };
+  const visor = createVisor(ctx, camera);
   const gauges = createGauges(ctx, mats, tftMat), digital = new THREE.Group(); digital.name = 'digital'; dash.dialFace = gauges.face;
+  const keychain = createKeychain(ctx, mats);
+  const reflective = [...keychain.materials, ...Object.values(mats).filter((m) => m.isMaterial), glassMat, tftMat, decalMat, ...gauges.materials]; reflective.forEach((m) => { m.userData.env = m.envMapIntensity; m.envMap = scene.environment; });
   const classic = () => ctx.state.options?.painel === 'classico';
 
   const root = new THREE.Group(); root.name = 'cockpit'; camera.add(root);
@@ -75,7 +89,7 @@ export function create(ctx) {
     if (parts) { parts.tft = c ? gauges.tft : parts.tftDigital; parts.lcd = c ? [LCD_W, LCD_H] : [TFT_W, TFT_H]; }
   }
   function applyTheme() {
-    const t = themeOf(ctx.state); applySlots(t); gauges.setTheme(); mats.chrome.roughness = t.bezel[1];
+    const t = themeOf(ctx.state); applySlots(t); keychain.setTheme(ctx.state.options?.tema); gauges.setTheme(); mats.chrome.roughness = t.bezel[1];
     decalMat.color.set(t.decal); glow.color.set(t.glow); glassMat.color.set(t.tint);
   }
   events.on('option', (e) => { if (e.key === 'painel') { applyPanel(); pop = 1; } if (e.key === 'tema') applyTheme(); });
@@ -103,7 +117,7 @@ export function create(ctx) {
     buildTank(cb, (g) => addDecal(g));
     const dp = mix('dash', p), dm = mat4({ p: dp, r: [-0.33, 0, 0], s: mix('dashScale', p) });
     for (const pod of [digital, gauges.pod]) { dm.decompose(pod.position, pod.quaternion, pod.scale); chassis.add(pod); }
-    gauges.pod.position.y += CLASSIC_UP; gauges.pod.scale.multiplyScalar(CLASSIC_SCALE); // the tall dial stands clear of the bars
+    gauges.pod.position.y += classicUp(p); gauges.pod.scale.multiplyScalar(CLASSIC_SCALE); // the tall dial stands clear of the bars
     cb.root = null; digital.clear(); const nb = new Batch();
     buildNacelle(nb, (g) => { addDecal(g); digital.add(decals[decals.length - 1]); });
     const podMeshes = nb.build(digital, mats), dialMeshes = gauges.buildBody(mats);
@@ -120,11 +134,8 @@ export function create(ctx) {
 
     const tft = new THREE.Mesh(new THREE.PlaneGeometry(TFT_W, TFT_H), tftMat);
     tft.name = 'tft'; tft.position.z = 0.0005; digital.add(tft);
-    const gg = glassGeometry(); gg.applyMatrix4(S);
+    const gg = glassGeometry(); gg.applyMatrix4(S); gu.uMid.value = gg.attributes.uv.getX(56) / 2;
     const glass = new THREE.Mesh(gg, glassMat); glass.name = 'glass'; glass.renderOrder = 5; chassis.add(glass);
-    // name along the top of the screen
-    addDecal(grid((u, v, o) => { glassPoint(lerp(-0.17, 0.17, u) / Math.max(1, bodyX), lerp(0.86, 0.975, v), o); o.z += 0.002; }, 24, 6), S, bannerMat);
-    decals[decals.length - 1].renderOrder = 7;
 
     // steering assembly: yoke, bars, controls, hands. Pivot on the steering axis.
     const yp = mix('yoke', p), ys = mix('yokeScale', p), YR = -1.12;
@@ -151,6 +162,7 @@ export function create(ctx) {
       if (sd > 0) hose([h(-0.119, 0.008, -0.064), h(-0.128, -0.006, -0.072), h(-0.124, -0.012, -0.056), h(-0.118, -0.004, -0.046)], 0.0034 * hs, 0x17181a);
     }
     const steerMeshes = sb.build(steer, mats);
+    keychain.mount(steer, yokeM);
 
     // right hand + grip roll with the throttle
     const twistBase = new THREE.Group(), twist = new THREE.Group();
@@ -176,13 +188,13 @@ export function create(ctx) {
       return { pivot, holder, mesh: m, sd };
     });
 
-    glow.position.set(0, dp[1] + 0.05, dp[2] + 0.13); root.add(glow);
+    glow.position.set(0, dp[1] + 0.01, dp[2] + 0.17); root.add(glow);
     root.scale.set(1, 1, 1); root.position.set(0, 0, 0); root.rotation.set(0, 0, 0); root.updateMatrixWorld(true);
     bakeAO(root, [...chassisMeshes.filter((m) => m.name !== 'edge'), ...steerMeshes, ...twistMeshes, ...arms.flatMap((a) => a.meshes), ...fR, ...fL, ...levers.map((l) => l.mesh)], podMeshes);
     bakeAO(root, podMeshes); bakeAO(root, dialMeshes);
 
     parts = { arms, chassis, steer, twist, fR, fL, levers, tft, tftDigital: tft, glass, axis: V(0, Math.sin(-YR), Math.cos(YR)), yokeM };
-    parts.edge = chassisMeshes.find((m) => m.name === 'edge'); parts.screenDecal = decals[decals.length - 1];
+    parts.edge = chassisMeshes.find((m) => m.name === 'edge');
     wreck.fit(root, parts, bodyX, mirrors, gauges, digital);
     camera.traverse((o) => { o.layers.set(1); if (o.isMesh) o.frustumCulled = false; }); camera.layers.enable(0);
     builtP = p; applyPanel();
@@ -231,13 +243,17 @@ export function create(ctx) {
     root.rotation.set(mix('pitch', builtP) + kick * 0.012 * Math.sin(t * 30) + squat, hang * 0.20, -(st.lean + camera.rotation.z) * 0.96);
     // The rider hangs off: seen from the helmet, the machine swings out to the outside of the corner, tilted, half out of frame.
     const wide = Math.abs(hang) / 0.75, half = Math.tan(camera.fov * DEG / 2) * Math.min(1.1, ctx.width / Math.max(1, ctx.height)) * 0.555;
-    root.position.x -= hang / 0.75 * (half * 0.74 - 0.10); root.position.y += wide * wide * 0.018 - squat * 0.10; root.position.z += squat * 0.12;
+    root.position.x -= hang / 0.75 * (half * 0.68 - 0.10); root.position.y += wide * wide * 0.018 - squat * 0.10; root.position.z += squat * 0.12;
 
     // crash: the front stops, the tail lifts, the bars are torn sideways
     const hurt = st.phase === 'crash' ? st.phaseT : 0, fall = hurt ? 1 - Math.exp(-hurt * 0.7) : 0, side = ctx.crashSide || 1;
     if (hurt) {
       let hit = 0; for (const b of [0, 0.45, 1.75, 2.2, 3.0]) if (hurt > b) hit += Math.exp(-(hurt - b) * 5) * Math.sin((hurt - b) * 46);
-      root.rotation.x += 0.16 * fall + hit * 0.010; root.rotation.z -= side * 0.24 * fall; root.rotation.y += side * 0.10 * fall; root.position.y += hit * 0.005 - 0.02 * fall; root.position.z += 0.05 * fall;
+      // head-on: the nose is driven in and the tail rises; hit from the side: the machine goes down that way
+      const front = ctx.crashFront ? 1 : 0, ram = front * (Math.exp(-hurt * 1.1) - Math.exp(-hurt * 9));
+      root.rotation.z += st.lean * 0.96 * 0.8 * fall * front; // the hit stands the machine up
+      root.rotation.x += lerp(0.10, 0.24, front) * fall + hit * 0.010; root.rotation.z -= side * lerp(0.34, 0.09, front) * fall; root.rotation.y += side * lerp(0.13, 0.05, front) * fall;
+      root.position.y += hit * 0.005 - lerp(0.035, -0.012, front) * fall + ram * 0.02; root.position.z += 0.05 * fall + ram * 0.075; root.position.x += side * (1 - front) * 0.05 * fall;
     }
 
     // Panel menu (state.menuOpen): the rider leans in and the display goes to a fixed place and size on screen, level and
@@ -248,10 +264,10 @@ export function create(ctx) {
     if (menu > 0) {
       const c = classic(), m = smooth(0, 1, menu), tan = Math.tan(camera.fov * DEG / 2), asp = ctx.width / Math.max(1, ctx.height), [lw, lh] = parts.lcd, tall = ctx.portrait;
       const high = ctx.height < 500 ? 0.54 : 0.42; // landscape: share of the height taken by the menu
-      const fill = tall ? 0.93 : high * lw / lh / asp, at = tall ? -0.55 : high - 0.98, face = 0.30;
+      const fill = tall ? 0.92 : high * lw / lh / asp, at = tall ? -0.55 : high - 0.945, face = 0.30;
       const s = mix('dashScale', builtP) * (c ? CLASSIC_SCALE : 1), dist = (lw / 2) * s * root.scale.x / (fill * tan * asp) * (1 + 0.05 * Math.sin(pop * Math.PI));
       root.scale.z = lerp(root.scale.z, 1, m);
-      const dp = MENU_LCD.set(0, c ? gauges.lcdY : 0, c ? gauges.menuZ : 0).multiplyScalar(s).applyAxisAngle(XAXIS, -0.33).add(LAYOUT_DASH.fromArray(mix('dash', builtP))); if (c) dp.y += CLASSIC_UP; dp.applyAxisAngle(XAXIS, face);
+      const dp = MENU_LCD.set(0, c ? gauges.lcdY : 0, c ? gauges.menuZ : 0).multiplyScalar(s).applyAxisAngle(XAXIS, -0.33).add(LAYOUT_DASH.fromArray(mix('dash', builtP))); if (c) dp.y += classicUp(builtP); dp.applyAxisAngle(XAXIS, face);
       root.position.lerp(MENU_AT.set(-dp.x, at * tan * dist - dp.y, -dist - dp.z), m);
       root.rotation.set(lerp(root.rotation.x, face, m), root.rotation.y * (1 - m), root.rotation.z * (1 - m));
     }
@@ -266,6 +282,7 @@ export function create(ctx) {
     for (const a of parts.arms) {
       const inside = clamp(hang * a.sd / 0.75, -1, 1);
       AIM.copy(a.elbow); AIM.x += a.sd * (0.05 * Math.max(0, inside) - 0.10 * Math.max(0, -inside)); AIM.y += -0.06 * Math.max(0, inside) + 0.05 * Math.max(0, -inside); AIM.lerp(root.worldToLocal(ELB.copy(AIM).applyMatrix4(camera.matrixWorld)), 0.72 * (1 - menu)).applyMatrix4(root.matrixWorld);
+      if (a.sd > 0) { const c = Math.cos(twistA), n = Math.sin(twistA); a.pivot.position.set(WRIST[0], WRIST[1] * c - WRIST[2] * n, WRIST[1] * n + WRIST[2] * c); } // the wrist drops as the throttle opens
       a.holder.worldToLocal(AIM).sub(a.pivot.position); const len = AIM.length();
       a.pivot.quaternion.setFromUnitVectors(a.dir, AIM.divideScalar(len)); a.pivot.scale.setScalar(1).z = clamp(len / a.len, 0.85, 1.3);
     }
@@ -285,19 +302,26 @@ export function create(ctx) {
     parts.levers[1].pivot.rotation.y = -0.09 * smooth(0.5, 1, brake);
     parts.levers[0].pivot.rotation.y = 0.13 * smooth(0.4, 1, clutch);
 
+    keychain.update(simDt, dt, acc, engine ? 1.2 + 5 * st.rpm + 9 * k * k + (st.offroad ? 40 : 0) + kick * 14 : 0, k * k * (0.35 + 0.65 * tuck));
+
     // rain on the screen
-    rain += (clamp(ctx.weather.rain) - rain) * Math.min(1, dt * 0.8);
+    rain += (clamp(ctx.weather.rain) * (1 - (ctx.weather.shelter || 0)) - rain) * Math.min(1, dt * 0.8);
     flow += simDt * (1 - 0.85 * (st.slowmo || 0)) * (0.12 + 5.5 * k) * (k > 0.04 ? 1 : -1);
     if (Math.abs(flow) > 4000) flow = 0;
     gu.uRain.value = rain; gu.uFlow.value = flow; gu.uSpeed.value = k; gu.uAmb.value = lerp(0.85, 0.07, ctx.night) * lerp(1, 0.6, clamp(ctx.weather.cloud)) * (1 + 0.35 * (st.slowmo || 0)); // drops hang on the glass and catch the light
 
-    // lights
-    bannerMat.opacity = 0.75 * (1 - menu); // keep the horizon clear while the menu is open
-    bannerMat.color.setScalar(lerp(0.8, 0.12, ctx.night));
+    visor.update(simDt, rain, k, gu.uAmb.value);
+    wet.uWet.value = rain * (1 - menu);
+    mats.wind.uWindT.value = (mats.wind.uWindT.value + simDt) % 1000; mats.wind.uWind.value = engine ? clamp(k * 1.5 - 0.12) * (0.75 + 0.25 * Math.sin(w * 3.1) * Math.sin(w * 1.7)) : 0;
+    { const q = glow.color, z = (hurt ? 0 : 0.10 * ctx.night + 0.012) * (1 - menu); gu.uGlow.value.set(q.r * z, q.g * z, q.b * z); }
+    // lights. Reflections: every material keeps its own strength, and at dusk and night the cockpit is lifted
+    // (the eye adapts to what is close), so hands and controls never sink into a black mass.
+    const dusk = 1 - clamp(ctx.sunDir.y * 3.2), fill = 1 + 0.55 * dusk * (1 - ctx.night) + 1.9 * ctx.night + 0.35 * clamp(ctx.weather.cloud) * (1 - ctx.night);
+    for (let i = 0; i < reflective.length; i++) { const m = reflective[i]; m.envMap = scene.environment; m.envMapIntensity = m.userData.env * scene.environmentIntensity * fill; }
     on += ((engine ? 1 : 0) - on) * rate(10, dt);
     head.intensity = 95 * on * smooth(0.2, 0.45, ctx.night);
     wreck.update(dt);
-    glow.intensity = hurt && hurt < 4.9 ? 0.10 + 0.14 * Math.abs(Math.sin(hurt * 37) * Math.sin(hurt * 23)) : 0.02 * ctx.night; // sparks light the wreck
+    glow.intensity = hurt && hurt < 4.9 ? 0.10 + 0.14 * Math.abs(Math.sin(hurt * 37) * Math.sin(hurt * 23)) : 0.045 * ctx.night + 0.010 * dusk * (1 - ctx.night); // sparks light the wreck
     const pale = themeOf(st).pale; tftMat.emissiveIntensity = pale ? lerp(0.82, 0.34, ctx.night) : lerp(0.95, 0.62, ctx.night);
     if (hurt > 1.2) tftMat.emissiveIntensity *= hurt > 3.1 ? 0 : Math.sin(hurt * 61) * Math.sin(hurt * 17) > 0.1 * (3.1 - hurt) ? 0.12 : 1.1; // the display dies
     boost += ((engine && st.throttle ? 0.35 + 2.0 * st.rpm : engine ? -0.35 : 0) - boost) * rate(st.throttle ? 5 : 9, simDt); ctx.boost = boost;
@@ -319,7 +343,7 @@ export function create(ctx) {
   ctx.state.dashHit = (cx, cy) => {
     const st = ctx.state; if (!parts || !(st.phase === 'idle' ? dash.ready() : st.slowOn)) return null;
     const c = classic();
-    if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && p.x > (c ? -0.34 : -0.21) && p.x < (c ? 0.30 : 0.21) && p.y > -0.25 && p.y < 0.20 ? 'panel' : null; }
+    if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && p.x > (c ? -0.34 : -0.21) && p.x < (c ? 0.30 : 0.21) && p.y > -0.29 && p.y < 0.21 ? 'panel' : null; }
     const p = pick(parts.tft, cx, cy); if (!p) return null;
     return dash.hit(p.x / parts.lcd[0] + 0.5, (0.5 - p.y / parts.lcd[1]) * (c ? gauges.visible : 1)) ?? (Math.abs(p.x) < parts.lcd[0] / 2 && p.y < 0 ? 'menu' : null);
   };

@@ -1,13 +1,14 @@
 // Shared materials. All are three.js lit materials patched with small GLSL additions, so they
 // follow the scene's lights, shadows, environment and fog automatically.
 import * as THREE from 'three';
+import { RELIEF_GLSL } from './relief.js';
 import { asphaltTextures, groundTextures, waveTexture, foliageAtlas, signAtlas } from './textures.js';
 
 // uS*: rider distance wrapped to the tile sizes used by shaders that live in rider space
 export const U = {
   uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0.35 }, uSeason: { value: new THREE.Vector4() }, uFrost: { value: 0 }, uCloudY: { value: -999 }, uCloudAmt: { value: 0 },
   uNearEnd: { value: 2000 }, uS: { value: 0 }, uFogCap: { value: 0.86 }, uFarCap: { value: 0.60 }, uHeroCap: { value: 0.50 }, uSunCol: { value: new THREE.Color(0, 0, 0) }, uSunView: { value: new THREE.Vector3(0, 1, 0) },
-  uAsphalt: { value: null }, uAsphaltN: { value: null }, uGround: { value: null }, uGroundN: { value: null }, uWaves: { value: null },
+  uAsphalt: { value: null }, uAsphaltN: { value: null }, uGround: { value: null }, uGroundN: { value: null }, uWaves: { value: null }, uRelief: { value: null },
 };
 
 const HEAD = /* glsl */`
@@ -123,12 +124,12 @@ export function createMaterials(T) {
         vec3 grav = mix(vColor.rgb, vec3(0.115, 0.105, 0.090), smoothstep(0.35, 0.5, vColor.b) * uSnow * min(1.0, uSeason.x * 0.75 + uSeason.y + uSeason.z * 0.7)) * (0.45 + 1.15 * a1.r) * (0.75 + 0.5 * a3.b);
         vec3 alb = mix(asp, grav, bord);
         // snow: ploughed tracks, white elsewhere
-        float snw = max(vRoad2.w * (1.0 - min(1.0, uSeason.x * 0.7 + uSeason.y + uSeason.z * 0.7)), uFrost * 0.92 * step(0.9, vRoad2.y));
+        float snw = max(vRoad2.w * (1.0 - min(1.0, uSeason.x * 0.7 + uSeason.y + uSeason.z * 0.7)), uFrost * 0.92 * step(0.6, vRoad2.y));
         float sn = snw * smoothstep(0.30, 0.62, a2.b * 0.5 + a3.b * 0.3 + a1.r * 0.2 + smoothstep(hf * 0.62, hf + 0.4, al) * 0.6 - track * 0.42 - oil * 0.12);
         alb = mix(alb, vec3(0.80, 0.84, 0.90) * (0.82 + 0.25 * a1.r), sn);
         // water: film everywhere, puddles in the wheel ruts and in low spots
         float pud = smoothstep(0.50, 0.60, a2.b * 0.62 + a3.b * 0.30 + track * 0.13 - bord * 0.25 - 0.06 + 0.10 * uWet * uRain);
-        rWet = uWet * (1.0 - sn); pud *= smoothstep(0.35, 0.8, rWet); rPud = pud;
+        rWet = uWet * (1.0 - sn) * (1.0 - 0.9 * smoothstep(1.2, 2.0, vRoad2.x)); pud *= smoothstep(0.35, 0.8, rWet); rPud = pud;
         alb *= mix(1.0, 0.42, rWet * (0.7 + 0.3 * pud));
         rRough = mix(mix(0.93, 0.74, track * 0.6 + oil * 0.3), mix(0.30 - 0.12 * track, 0.025, pud), rWet);
         rRough = mix(rRough, 0.8, sn);
@@ -147,8 +148,9 @@ export function createMaterials(T) {
           // pools of light under the lamps, every 32 m on both sides
           float ls = mod(sl, 32.0) - 16.0, la = al - hf + 1.0;
           float pool = exp(-(ls * ls) / 95.0 - (la * la) / 34.0) + 0.10;
-          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * pool * 3.0 * vRoad2.x * uNight;
-          float refl = rWet * vRoad2.x * uNight;
+          totalEmissiveRadiance += diffuseColor.rgb * vec3(1.0, 0.72, 0.42) * pool * mix(3.0 * vRoad2.x * uNight, 0.0, smoothstep(1.0, 2.0, vRoad2.x));
+          totalEmissiveRadiance += alb * (0.30 + 0.12 * cos((sl - 12.0) * 0.2618)) * mix(1.7, 1.0, uNight) * vec3(1.0, 0.84, 0.62) * smoothstep(1.0, 2.0, vRoad2.x);   // tunnel lamps never go out
+          float refl = rWet * min(1.0, vRoad2.x) * uNight;
           if (refl > 0.02) {
             vec3 vd = normalize((vec4(-vViewPosition, 0.0) * viewMatrix).xyz), wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz);
             float fr = 0.03 + 0.97 * pow(1.0 - clamp(-dot(vd, wn), 0.0, 1.0), 5.0);
@@ -175,13 +177,15 @@ export function createMaterials(T) {
     capFog: far && 'uFarCap',
     vHead: 'attribute vec4 aMat; attribute vec3 aRock; varying vec4 vMat; varying vec3 vRock; varying vec3 vPos; varying vec3 vON; varying float vWZ;',
     vMain: 'vMat = aMat; vRock = aRock; vPos = position; vON = normal; vWZ = (modelMatrix * vec4(position, 1.0)).z;',
-    fHead: 'varying vec4 vMat; varying vec3 vRock; varying vec3 vPos; varying vec3 vON; varying float vWZ; vec3 tG;',
+    fHead: 'varying vec4 vMat; varying vec3 vRock; varying vec3 vPos; varying vec3 vON; varying float vWZ; vec3 tG;' + RELIEF_GLSL,
     repl: {
       color_fragment: /* glsl */`
         ${far ? 'if (abs(vMat.z) < 690.0 && vWZ > -uNearEnd) discard;' : ''}
         float dist = length(vViewPosition);
         vec3 on = normalize(vON);
-        vec2 ru = vec2(vPos.z + vPos.x * 0.6, vPos.y);
+        vec2 rp = vec2(vPos.x, vWZ - uS);                                                   // ground position, continuous along the route
+        vec2 ru = ${far ? 'rp' : 'vec2(vPos.z + vPos.x * 0.6, vPos.y)'};
+        vec3 rl = vec3(0.0, 0.0, 0.5), rn = on; float rw = 0.0;                              // eroded relief of mountain sides
         vec4 t2 = texture2D(uGround, vPos.xz / ${far ? '768.0' : '64.0'});
         vec4 t1 = texture2D(uGround, vPos.xz / ${far ? '192.0' : '6.0'});
         float fd = ${far ? '1.0' : 'smoothstep(25.0, 170.0, dist)'};
@@ -189,25 +193,31 @@ export function createMaterials(T) {
         tG = vec3(0.0);
         float rk = vMat.x, kind = vMat.w;
         vec3 rockC = vRock;
+        ${fx || far ? `rw = smoothstep(${far ? '640.0, 1100.0' : '110.0, 380.0'}, abs(vMat.z)) * smoothstep(0.03, 0.16, 1.0 - on.y) * (kind > 0.2 ? 0.25 * step(kind, 0.5) : 1.0);
+        if (rw > 0.0) { rl = relief(rp); rl.z = mix(0.5, rl.z, rw); rn = tilt(on, vec3(rl.x, 0.0, rl.y) * rw * ${far ? '0.95' : '0.7'}); }` : ''}
         ${fx === 0 ? /* glsl */`
         vec4 r1 = texture2D(uGround, ru / ${far ? '256.0' : '24.0'});
         float rg = r1.g; rk = smoothstep(0.30, 0.62, rk + (rg - 0.45) * 0.6);
-        rockC *= 0.22 + 1.75 * rg;` : /* glsl */`
+        rockC *= 0.34 + 1.55 * rg;` : /* glsl */`
         {
           vec4 r1 = texture2D(uGround, ru / ${far ? '192.0' : '16.0'}), r2 = texture2D(uGround, ru / ${far ? '768.0' : '64.0'} + 0.31);
           vec2 g1 = texture2D(uGroundN, ru / ${far ? '192.0' : '16.0'}).rg - 0.5, g2 = texture2D(uGroundN, ru / ${far ? '768.0' : '64.0'} + 0.31).rg - 0.5;
           vec2 g = g1 * ${far ? '1.5' : 'mix(1.7, 0.9, fd)'} + g2 * 2.0;
+          ${far ? `{ // steep faces take the rock from the side, or it would smear downwards
+            float w = smoothstep(0.72, 0.50, on.y), ax = smoothstep(0.35, 0.65, abs(on.x) / (abs(on.x) + abs(on.z) + 1e-4));
+            vec4 q = mix(texture2D(uGround, vec2(rp.x, vPos.y) / 230.0), texture2D(uGround, vec2(rp.y, vPos.y) / 230.0), ax); r1 = mix(r1, q, w); r2 = mix(r2, texture2D(uGround, vec2(rp.x + rp.y, vPos.y) / 960.0), w); g *= 1.0 - w; }` : ''}
           float rg = r1.g * 0.55 + r2.g * 0.45;
           ${fx > 1 && !far ? 'float nr = 1.0 - smoothstep(12.0, 55.0, dist); if (nr > 0.0 && rk > 0.05) { rg = mix(rg, rg * (0.45 + 1.15 * texture2D(uGround, ru / 3.0).g), nr); g += (texture2D(uGroundN, ru / 3.0).rg - 0.5) * 1.3 * nr; }' : ''}
           // ledges facing the sky gather soil, plants or snow; overhangs stay bare
-          float ledge = clamp(-g.y * 1.15, -0.4, 0.75);
-          rk = smoothstep(0.26, 0.60, rk * (1.0 + 0.3 * step(0.9, rk)) + (rg - 0.45) * 0.55 - ledge * 0.55 * (1.0 - 0.5 * rk));
-          ${far ? 'float bright = smoothstep(0.35, 0.6, vColor.g); g *= 1.0 + 0.5 * bright; rk = max(rk, smoothstep(0.90, 0.62, tilt(on, vec3(0.6 * g.x, g.y, g.x)).y + (rg - 0.45) * 0.4) * bright);' : ''}
-          float stain = smoothstep(0.52, 0.80, texture2D(uGround, vec2(ru.x / ${far ? '384.0' : '32.0'}, ru.y / ${far ? '3072.0' : '256.0'})).r);
-          float bed = sin(vPos.y * ${far ? '0.09' : '0.55'} + r2.a * 5.0 + r1.b * 0.6);
-          rockC *= (0.16 + 1.75 * rg) * (1.0 - 0.42 * stain) * (1.0 + 0.10 * bed);
-          rockC = mix(rockC, rockC.gbr * 0.25 + rockC * 0.75, smoothstep(0.55, 0.8, r2.a));     // slight mineral hue shifts
-          tG = vec3(0.6 * g.x, g.y, g.x) * rk;
+          float ledge = ${far ? '0.0' : 'clamp(-g.y * 1.15, -0.4, 0.75)'};
+          rk = smoothstep(0.26, 0.60, rk * (1.0 + 0.3 * step(0.9, rk)) + (rg - 0.45) * 0.55 - ledge * 0.55 * (1.0 - 0.5 * rk) + rw * (1.5 * max(0.0, 0.80 - rn.y) - 0.10 + (rl.z - 0.5) * 0.5));
+          ${far ? 'float bright = smoothstep(0.35, 0.6, vColor.g); g *= 0.55; rk = max(rk, smoothstep(0.86, 0.66, rn.y + (rg - 0.45) * 0.30 - (rl.z - 0.5) * 0.25) * bright);' : ''}
+          float stain = ${far ? '0.0' : 'smoothstep(0.52, 0.80, texture2D(uGround, vec2(ru.x / 32.0, ru.y / 256.0)).r)'};
+          // bedding: broken horizontal layers, strong in red sedimentary rock
+          float red = smoothstep(0.03, 0.12, rockC.r - rockC.b), bed = texture2D(uGround, vec2(rp.x + rp.y, 0.0) / 1536.0 + vec2(r2.a * 0.02, vPos.y / ${far ? '210.0' : '34.0'})).r - 0.46;
+          rockC *= (0.27 + 1.55 * rg) * (1.0 - 0.36 * stain) * (1.0 + bed * mix(0.35, 1.5, red));
+          rockC *= mix(vec3(1.05, 1.0, 0.94), vec3(0.95, 1.0, 1.05), smoothstep(0.35, 0.75, r2.a)) * mix(1.0, 0.55 + 0.95 * rl.z, rw);
+          tG = ${far ? 'vec3(g.x, 0.0, g.y)' : 'vec3(0.6 * g.x, g.y, g.x)'} * rk;
           vec2 gs = (texture2D(uGroundN, vPos.xz / ${far ? '192.0' : '6.0'}).ba - 0.5) * (1.0 - fd * ${far ? '0.0' : '0.75'});
           tG += vec3(gs.x, 0.0, gs.y) * (1.0 - rk) * mix(1.5, 0.5, uSnow) * step(kind, 0.5);
         }`}
@@ -223,6 +233,11 @@ export function createMaterials(T) {
           gc = mix(gc, mix(vec3(0.125, 0.085, 0.030), vec3(0.17, 0.062, 0.018), t2.a), green * uSeason.z * (0.35 + 0.5 * t2.r));
           gc = mix(gc, vec3(0.085, 0.070, 0.045), green * uSeason.w * 0.6);
         }
+        soil *= mix(1.0, 0.62 + 0.76 * rl.z, rw);
+        ${far ? `if (kind > 0.05 && kind < 0.2) { // closed forest seen from afar: crowns, gaps and shaded sides
+          float w = smoothstep(0.05, 0.1, kind) * (1.0 - rk); vec2 cp = rp / 128.0; float c0 = texture2D(uGround, cp).a, cx = texture2D(uGround, cp + vec2(0.016, 0.0)).a, cz = texture2D(uGround, cp + vec2(0.0, 0.016)).a, cf = 1.0 - smoothstep(900.0, 3200.0, dist);
+          soil = mix(soil, (0.30 + 1.25 * mix(0.45, c0, cf)) * (0.70 + 0.6 * t2.a), w); tG += vec3(cx - c0, 0.0, cz - c0) * 5.0 * w * cf;
+        }` : ''}
         vec3 alb = mix(gc * soil, rockC, rk);
         // paving: 1 = slabs, 2 = black and white wave mosaic
         if (kind > 0.5) {
@@ -241,7 +256,7 @@ export function createMaterials(T) {
           }
         }
         if (uFrost > 0.002) { // fresh snow settles on flat ground first, then everywhere but steep rock
-          float up = ${fx ? 'tilt(on, tG * 0.8).y' : 'on.y'}, cov = smoothstep(0.95, 0.35, (1.0 - uFrost) * 0.75 + (1.0 - up) * 0.9 + (t2.a - 0.45) * 0.35 * (1.0 - uFrost) + (gd - 0.5) * 0.2) * uFrost * step(0.4, vMat.y);
+          float up = ${fx ? 'tilt(rn, tG * 0.8).y' : 'rn.y'}, cov = smoothstep(0.95, 0.35, (1.0 - uFrost) * 0.75 + (1.0 - up) * 0.9 + (t2.a - 0.45) * 0.35 * (1.0 - uFrost) + (gd - 0.5) * 0.2) * uFrost * step(0.4, vMat.y);
           alb = mix(alb, vec3(0.78, 0.82, 0.89) * (0.86 + 0.24 * t1.b) * (kind > 0.5 ? 0.9 : 1.0), min(1.0, cov * 1.15)); tG *= 1.0 - 0.6 * cov;
         }
         // shoreline: wet band and running foam
@@ -258,8 +273,9 @@ export function createMaterials(T) {
         diffuseColor.rgb = alb;
       `,
       normal_fragment_maps: fx ? `@
-        normal = toView(mix(tilt(on, tG), vec3(0.0, 1.0, 0.0), mist * 0.8));` : '',
+        normal = toView(mix(tilt(rn, tG), vec3(0.0, 1.0, 0.0), mist * 0.8));` : far ? '@\n normal = toView(rn);' : '',
       emissivemap_fragment: /* glsl */`@
+        totalEmissiveRadiance += diffuseColor.rgb * uSunCol * ${far ? '0.0' : '0.045 * (1.0 - smoothstep(4.0, 60.0, abs(vMat.z)))'} * (1.0 - uNight);   // light bounced off the road onto shaded walls
         if (kind > 0.5) {
           ${far ? `vec2 cc = floor(vPos.xz / 26.0); float hc = h21(cc); vec2 cf = fract(vPos.xz / 26.0) - 0.5;
           totalEmissiveRadiance += mix(vec3(1.0, 0.62, 0.28), vec3(0.75, 0.85, 1.0), step(0.75, fract(hc * 9.0))) * step(0.45, hc) * smoothstep(0.32, 0.05, length(cf)) * 1.6 * uNight;`
@@ -271,6 +287,36 @@ export function createMaterials(T) {
   M.terrain = terrain(false);
   M.far = terrain(true);
   // heroes use the solid material with capped fog so they stay readable as hazy silhouettes
+
+  // ---- summits (peaks.js): aMat = snow potential, woods, shade, cliff strength ----
+  M.peak = patch(new THREE.MeshLambertMaterial({ vertexColors: true }), 'peak', (fx) => ({
+    capFog: 'uHeroCap',
+    vHead: 'attribute vec4 aMat; attribute vec3 aRock; varying vec4 vMat; varying vec3 vRock; varying vec3 vPos; varying vec3 vON;',
+    vMain: 'vMat = aMat; vRock = aRock; vPos = position; vON = normal;',
+    fHead: 'uniform mat3 normalMatrix; varying vec4 vMat; varying vec3 vRock; varying vec3 vPos; varying vec3 vON; vec3 pN;' + RELIEF_GLSL,
+    repl: {
+      color_fragment: /* glsl */`
+        {
+          vec3 on = normalize(vON), rl = relief(vPos.xz); pN = tilt(on, vec3(rl.x, 0.0, rl.y) * 0.9 * vMat.w);
+          float w = smoothstep(0.72, 0.50, on.y), ax = smoothstep(0.35, 0.65, abs(on.x) / (abs(on.x) + abs(on.z) + 1e-4));
+          vec4 r1 = mix(texture2D(uGround, vPos.xz / 210.0), mix(texture2D(uGround, vPos.xy / 230.0), texture2D(uGround, vPos.zy / 230.0), ax), w), r2 = mix(texture2D(uGround, vPos.xz / 900.0), texture2D(uGround, vec2(vPos.x + vPos.z, vPos.y) / 960.0), w); float rg = r1.g * 0.6 + r2.g * 0.4;
+          float bed = texture2D(uGround, vec2((vPos.x + vPos.z) / 5000.0, vPos.y / 260.0 + r2.a * 0.05)).r - 0.46;
+          vec3 rock = vRock * (0.42 + 1.25 * rg) * (1.0 + 0.9 * bed) * (0.55 + 0.9 * rl.z);
+          float up = pN.y + (rg - 0.45) * 0.22;
+          float veg = max(vMat.y * smoothstep(0.50, 0.68, up), smoothstep(0.80, 0.90, up) * 0.8);
+          float c0 = r1.a; vec3 green = vColor.rgb * (0.40 + 1.15 * c0) * (0.75 + 0.5 * r2.a) * (0.7 + 0.6 * rl.z);
+          float dist = length(vViewPosition);
+          ${fx ? `if (vMat.y > 0.05 && dist < 4500.0) { vec2 cp = vPos.xz / 128.0; float a0 = texture2D(uGround, cp).a, ax = texture2D(uGround, cp + vec2(0.016, 0.0)).a, az = texture2D(uGround, cp + vec2(0.0, 0.016)).a; float wv = vMat.y * veg * (1.0 - smoothstep(1500.0, 4500.0, dist)); pN = tilt(pN, vec3(ax - a0, 0.0, az - a0) * 4.0 * wv); green = mix(green, vColor.rgb * (0.30 + 1.35 * a0) * (0.7 + 0.6 * rl.z), wv); }` : ''}
+          float melt = min(1.0, uSeason.x * 0.4 + uSeason.y * 0.8 + uSeason.z * 0.3), cold = uFrost * 5.0 + uSeason.w * 1.2;
+          green = mix(green, green * vec3(1.9, 1.05, 0.5), uSeason.z * vMat.y * smoothstep(0.3, 0.7, r2.r));
+          vec3 alb = mix(rock, green, veg);
+          float sn = smoothstep(-0.05, 0.55, vMat.x - melt * 1.2 + cold + (0.5 - rl.z) * 0.9 + (r2.r - 0.45) * 0.8) * smoothstep(0.50, 0.63, up + (0.5 - rl.z) * 0.10 + min(0.12, max(0.0, vMat.x) * 0.05));
+          alb = mix(alb, vec3(0.80, 0.84, 0.90) * (0.88 + 0.16 * r1.b) * (0.82 + 0.26 * rl.z), sn);
+          diffuseColor.rgb = alb * vMat.z;
+        }`,
+      normal_fragment_maps: '@\n normal = normalize(normalMatrix * pN);',
+    },
+  }));
 
   // ---- foliage ----
   const leafMat = (map) => patch(new THREE.MeshLambertMaterial({ color: new THREE.Color(1.65, 1.6, 1.5), map, vertexColors: true, alphaTest: 0.4, side: THREE.DoubleSide }), 'leaf', {
@@ -306,7 +352,7 @@ export function createMaterials(T) {
             diffuseColor.rgb = mix(t, c, twig * (1.0 - uSeason.w));
             diffuseColor.a *= 1.0 - uSeason.w * (1.0 - twig) * step(0.05 + 0.08 * h, h21(floor(vMapUv * 150.0)));     // leaves drop, twigs stay
           } else if (k == 4) diffuseColor.rgb = c * (1.0 - dot(uSeason, vec4(1.0))) + vec3(0.95, 1.38, 0.42) * l * uSeason.x + vec3(0.66, 1.12, 0.34) * l * uSeason.y + vec3(1.75, 1.02, 0.34) * l * uSeason.z + vec3(1.35, 1.05, 0.70) * l * uSeason.w;
-          else if (k == 5) { float white = smoothstep(0.10, 0.22, c.r) * min(1.0, uSeason.x * 0.75 + uSeason.y + uSeason.z * 0.75); diffuseColor.rgb = mix(c, vec3(0.020, 0.034, 0.018) * (0.7 + l), white); }
+          else if (k == 5) { float white = smoothstep(0.030, 0.095, c.r) * min(1.0, uSeason.x * 0.75 + uSeason.y + uSeason.z * 0.75); diffuseColor.rgb = mix(c, vec3(0.024, 0.046, 0.018) * (0.55 + 2.2 * l), white); }
         }
         if (uFrost > 0.002 && vKind.x < 4.5) { float up = (vec4(normalize(vNormal), 0.0) * viewMatrix).y; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.62, 0.66, 0.72), uFrost * smoothstep(0.15, 0.85, up + (h21(floor(vMapUv * 300.0)) - 0.5) * 0.7) * (vKind.x > 3.5 ? 0.62 : 0.72)); }
         { vec2 tx = vMapUv * vec2(textureSize(map, 0)); vec2 a = dFdx(tx), b = dFdy(tx); float lod = 0.5 * log2(max(dot(a, a), dot(b, b)) + 1e-6);
@@ -318,7 +364,7 @@ export function createMaterials(T) {
         @`,
       normal_fragment_begin: 'float faceDirection = 1.0; vec3 normal = normalize(vNormal); vec3 nonPerturbedNormal = normal;',
       emissivemap_fragment: /* glsl */`@
-        totalEmissiveRadiance += diffuseColor.rgb * uSunCol * 0.07 * pow(max(0.0, dot(-normalize(vViewPosition), uSunView)), 5.0);`,
+        totalEmissiveRadiance += diffuseColor.rgb * uSunCol * (1.0 - 0.8 * uNight) * (0.09 * pow(max(0.0, dot(-normalize(vViewPosition), uSunView)), 4.0) + 0.05 * max(0.0, 0.35 - dot(normal, uSunView)));`,
     },
   });
   M.leaf = leafMat(M.leafTex);
@@ -327,15 +373,31 @@ export function createMaterials(T) {
   // ---- painted solids: rails, rocks, posts, monuments. aGlow > 0 emissive at night, < 0 metal ----
   const solid = (hero) => patch(new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0, side: hero ? THREE.DoubleSide : THREE.FrontSide }), 'solid' + hero, (fx) => ({
     capFog: hero && 'uHeroCap',
-    vHead: 'attribute float aGlow; varying float vGlow; varying vec3 vPos; varying vec3 vON;',
+    vHead: 'attribute float aGlow; attribute vec2 aAnim; varying float vGlow; varying vec3 vPos; varying vec3 vON; varying vec2 vQ;',
     vMain: /* glsl */`
-      vGlow = aGlow; vON = normal;
+      vGlow = aGlow; vON = normal; vQ = uv;
+      #ifdef USE_INSTANCING
+        vec3 org = instanceMatrix[3].xyz;
+      #else
+        vec3 org = vec3(0.0);
+      #endif
+      if (aAnim.x > 7.5) { float D = length((modelViewMatrix * vec4(position, 1.0)).xyz); transformed.y += aAnim.y * (max(0.018, D * 0.0007) * (1.0 - smoothstep(170.0, 340.0, D)) - 0.018); } // wires
+      else if (aAnim.x > 0.5) {
+        float ph = org.x * 0.37 + floor(org.x * 3.1);
+        if (aAnim.x < 1.5) { float a = uTime * (0.9 + 0.5 * fract(ph * 0.31)) + ph, c = cos(a), s = sin(a); vec2 q = transformed.xy - vec2(0.0, aAnim.y); transformed.xy = vec2(c * q.x - s * q.y, s * q.x + c * q.y) + vec2(0.0, aAnim.y); }
+        else if (aAnim.x < 2.5) { float w = aAnim.y * (0.35 + uWind); transformed += vec3(0.25, 0.12, 1.0) * sin(uTime * (3.5 + 2.0 * uWind) + position.x * 2.1 + position.y * 1.7 + ph) * w * 0.35 + vec3(0.0, 0.0, 0.4 * w); }
+        else if (aAnim.x < 3.5) { float r = 0.03 * sin(uTime * 0.9 + ph) * (0.6 + uWind); transformed.xy += vec2(-r * position.y, r * position.x + 0.14 * sin(uTime * 0.7 + ph)); transformed.y += position.z * 0.02 * sin(uTime * 0.8 + ph * 1.7); }
+        else if (aAnim.x < 4.5) vGlow *= smoothstep(0.55, 0.8, sin(uTime * 2.4 + aAnim.y * 6.28 + ph) );
+        else if (aAnim.x > 5.5) { // traffic and trains on the bridges: run along x and wrap
+          float per = aAnim.x < 6.5 ? 260.0 : 700.0, dir = sign(aAnim.y), x = mod(uTime * (aAnim.x < 6.5 ? 15.0 : 21.0) + abs(aAnim.y) + fract(ph) * per, per) - per * 0.5; transformed.x += x * dir; if (abs(x) > 150.0) transformed = vec3(0.0, -20.0, 0.0); }
+        else { float t = fract(uTime / 24.0 + aAnim.y * 0.0 + fract(ph) * 0.25), on = aAnim.y < 0.5 ? step(0.55, t) : aAnim.y < 1.5 ? step(0.45, t) * step(t, 0.55) : step(t, 0.45); vGlow = mix(0.02, vGlow, on); }
+      }
       #ifdef USE_INSTANCING
         vPos = (instanceMatrix * vec4(position, 1.0)).xyz;
       #else
         vPos = position;
       #endif`,
-    fHead: 'varying float vGlow; varying vec3 vPos; varying vec3 vON; vec3 sG;',
+    fHead: 'varying float vGlow; varying vec3 vPos; varying vec3 vON; varying vec2 vQ; vec3 sG; float sR, sI;',
     repl: {
       color_fragment: /* glsl */`@
         {
@@ -344,18 +406,28 @@ export function createMaterials(T) {
           float k = ${hero ? '96.0' : '4.0'};
           vec4 d = texture2D(uGround, q / k), e = texture2D(uGround, q / (k * 8.0));
           float stone = step(-0.0075, vGlow) * step(vGlow, -0.001);                                // rocks carry aGlow = -0.004
-          float m = max(stone, step(0.0, vGlow) * step(vGlow, 0.001)); sG = vec3(0.0);
+          float m = max(stone, step(0.0, vGlow) * step(vGlow, 0.001)); sG = vec3(0.0); sR = 0.0; sI = step(vGlow, -0.0155) * step(-0.0185, vGlow); float iR = sI * step(vGlow, -0.0175); m = max(m, sI); stone = max(stone, iR);
           diffuseColor.rgb *= mix(1.0, ${hero ? '0.48 + 0.80 * d.g + 0.34 * e.r' : 'mix(0.70 + 0.34 * d.r + 0.26 * e.r, (0.18 + 1.45 * d.g) * (0.62 + 0.75 * e.g), stone)'}, m);
           ${fx ? `vec2 g = texture2D(uGroundN, q / k).rg - 0.5; sG = (on.y > 0.7 ? vec3(g.x, 0.0, g.y) : (on.x > on.z ? vec3(0.0, g.y, g.x) : vec3(g.x, g.y, 0.0))) * ${hero ? '1.1 * m' : 'stone * 1.7'};
           ${hero ? 'vec3 hn = tilt(normalize(vON), sG * 1.5); diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.077, 0.085) * (0.5 + 1.2 * d.g), smoothstep(0.60, 0.40, hn.y + (d.g - 0.45) * 0.5) * smoothstep(0.35, 0.6, vColor.g));' : 'diffuseColor.rgb = mix(diffuseColor.rgb, diffuseColor.rgb * 0.45 + vec3(0.012, 0.018, 0.006) * (1.0 - uSnow), stone * smoothstep(0.52, 0.72, e.a) * 0.7);'}` : ''}
-          diffuseColor.rgb *= 1.0 - 0.25 * uWet * m;
-          if (uFrost > 0.002) { float up = (vec4(normalize(vNormal), 0.0) * viewMatrix).y; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.85), uFrost * step(vGlow, 0.001) * smoothstep(${hero ? '0.35, 0.65' : '0.45, 0.8'}, up + (e.r - 0.5) * 0.4) * 0.92); }
+          ${hero ? '' : `if (vGlow < -0.0095 && vGlow > -0.0145) { // building skins, uv in metres: tiles, planks, bricks, corrugated sheet
+            float kd = floor(-vGlow * 1000.0 + 0.5) - 10.0, fd = 1.0 - smoothstep(0.25, 0.9, max(fwidth(vQ.x), fwidth(vQ.y)) / (kd < 0.5 ? 0.22 : kd < 1.5 ? 0.18 : kd < 2.5 ? 0.09 : 0.12)), s = 1.0, id = 0.5; m = 1.0;
+            if (kd < 0.5) { vec2 t = vQ / vec2(0.22, 0.34); t.x += 0.5 * mod(floor(t.y), 2.0); vec2 f = fract(t); id = h21(floor(t)); s = (0.62 + 0.5 * sin(f.x * 3.1416)) * (0.55 + 0.45 * smoothstep(0.0, 0.22, f.y)); }
+            else if (kd < 1.5) { float t = vQ.x / 0.18; id = h21(vec2(floor(t), 3.0)); s = 0.55 + 0.45 * smoothstep(0.0, 0.10, abs(fract(t) - 0.5) * -1.0 + 0.5); }
+            else if (kd < 2.5) { vec2 t = vQ / vec2(0.24, 0.085); t.x += 0.5 * mod(floor(t.y), 2.0); vec2 f = abs(fract(t) - 0.5); id = h21(floor(t)); s = mix(1.0, 1.35, max(smoothstep(0.42, 0.47, f.x), smoothstep(0.34, 0.42, f.y))); }
+            else if (kd < 3.5) s = 0.72 + 0.36 * (0.5 + 0.5 * sin(vQ.x * 52.0));
+            else { fd = 1.0; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.075, 0.115, 0.030), min(1.0, uSeason.x * 0.75 + uSeason.y + uSeason.z * 0.7)); }   // snow on a roof, turf once it has melted
+            diffuseColor.rgb *= mix(0.86, s * (0.74 + 0.5 * id), fd) * (0.66 + 0.40 * d.r + 0.32 * e.r);
+          } else if (vGlow > 14.0 && vGlow < 17.0) { diffuseColor.rgb = vec3(0.020, 0.028, 0.034) + 0.03 * d.r; sR = 1.0; }                 // window panes`}
+          ${hero ? '' : 'if (sI > 0.5 && iR < 0.5) { vec2 j = abs(fract(vQ) - 0.5); float jw = max(fwidth(vQ.x), fwidth(vQ.y)); diffuseColor.rgb *= 1.0 - 0.45 * (1.0 - smoothstep(0.1, 0.4, jw)) * step(0.01, vQ.x + vQ.y) * smoothstep(0.490 - jw, 0.498, max(j.x, j.y)); }'}
+          diffuseColor.rgb *= 1.0 - 0.25 * uWet * m * (1.0 - sI);
+          if (uFrost * (1.0 - sI) > 0.002) { float up = (vec4(normalize(vNormal), 0.0) * viewMatrix).y; diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.74, 0.78, 0.85), uFrost * step(vGlow, 0.001) * smoothstep(${hero ? '0.35, 0.65' : '0.45, 0.8'}, up + (e.r - 0.5) * 0.4) * 0.92); }
         }`,
       normal_fragment_maps: fx ? `@
         if (dot(sG, sG) > 0.0) { vec3 wn = normalize((vec4(normal, 0.0) * viewMatrix).xyz); normal = toView(tilt(wn, sG)); }` : '',
-      roughnessmap_fragment: 'float roughnessFactor = vGlow < -0.01 ? 0.38 : mix(0.86, 0.5, uWet);',
+      roughnessmap_fragment: 'float roughnessFactor = sR > 0.5 ? 0.12 : vGlow < -0.02 ? 0.38 : mix(0.86, 0.5, uWet);',
       metalnessmap_fragment: 'float metalnessFactor = clamp(-vGlow, 0.0, 1.0);',
-      emissivemap_fragment: '@\n totalEmissiveRadiance += diffuseColor.rgb * max(vGlow, 0.0) * (0.04 + uNight);',
+      emissivemap_fragment: '@\n totalEmissiveRadiance += diffuseColor.rgb * (vGlow > 19.0 ? 2.2 : max(vGlow, 0.0) * (0.04 + uNight)) * (1.0 - sR);\n if (sI > 0.5) { totalEmissiveRadiance += diffuseColor.rgb * mix(1.05, 0.62, uNight); diffuseColor.rgb *= 0.12; }\n if (vGlow > 14.0 && vGlow < 15.5) totalEmissiveRadiance += vColor.rgb * 1.5 * uNight;',
     },
   }));
   M.solid = solid(false);
@@ -396,11 +468,12 @@ export function createMaterials(T) {
             vec2 cell = vec2(cw, wp.y), pq = vec2(u, y - gf) / cell, id = floor(pq), f = fract(pq) - 0.5;
             vec2 fw = fwidth(pq) * 0.7 + 0.001; float far = smoothstep(0.22, 0.62, max(fw.x, fw.y));
             vec2 e = fw * 0.6, hw = wp.zw;
+            float nar = st > 1.5 && st < 2.5 ? step(0.60, h21(vec2(id.x, seed + 3.0))) : 0.0; hw = mix(hw, vec2(0.19, 0.21), nar); // bedroom stacks between the balconies
             float top = 1.0 - smoothstep(H - 1.3, H - 1.1, y);
             float hole = (1.0 - smoothstep(hw.x - e.x, hw.x + e.x, abs(f.x))) * (1.0 - smoothstep(hw.y - e.y, hw.y + e.y, abs(f.y)));
             hole = mix(hole, 4.0 * hw.x * hw.y, far) * top;
             // the glass sits back in the wall: shift it with the view so the reveals open up
-            float deep = st < 0.5 ? 0.32 : st < 1.5 ? 0.38 : st < 2.5 ? 1.25 : st < 3.5 ? 0.07 : 0.24;
+            float deep = st < 0.5 ? 0.32 : st < 1.5 ? 0.38 : st < 2.5 ? mix(1.25, 0.28, nar) : st < 3.5 ? 0.07 : 0.24;
             vec2 fi = f - ${fx ? 'et * deep / cell * (1.0 - far)' : 'vec2(0.0)'};
             float gl = (1.0 - smoothstep(hw.x - e.x, hw.x + e.x, abs(fi.x))) * (1.0 - smoothstep(hw.y - e.y, hw.y + e.y, abs(fi.y)));
             gl = mix(gl, 1.0, far) * hole;
@@ -424,9 +497,13 @@ export function createMaterials(T) {
               float ir = box1(f.y, -0.45, -0.17, e.y) * step(0.3, bal) * (max(step(0.62, fract(u * 6.0)), max(box1(f.y, -0.19, -0.165, e.y), box1(f.y, -0.45, -0.425, e.y))) * lod + 0.42 * (1.0 - lod));
               col = mix(col, vec3(0.018), ir * (1.0 - far)); gl *= 1.0 - 0.85 * ir;
             } else if (st < 2.5) { // beachfront: deep balconies behind glass or concrete parapets
-              float slab = box1(f.y, -0.5, -0.40, e.y), par = box1(f.y, -0.40, -0.13, e.y), gp = step(0.45, sv);
+              float slab = box1(f.y, -0.5, -0.40, e.y), par = box1(f.y, -0.40, -0.13, e.y) * (1.0 - nar), gp = step(0.45, sv);
               hole *= 1.0 - max(slab, par * (1.0 - gp)); gl *= 1.0 - max(slab, par * mix(1.0, 0.35, gp));
               col = mix(col, wall * 1.08, max(slab, par * (1.0 - gp)) * (1.0 - far));
+              col = mix(col, vec3(0.20), par * gp * box1(f.y, -0.155, -0.13, e.y) * (1.0 - far));                       // steel handrail on the glass
+              col *= 1.0 - 0.45 * nar * box1(f.y, -0.25, -0.21, e.y) * step(abs(f.x), 0.22) * (1.0 - far);
+              float ac = nar * step(0.45, h21(id + seed * 1.7)) * (1.0 - far) * box1(f.x, -0.11, 0.09, e.x) * box1(f.y, -0.39, -0.25, e.y); // air conditioning boxes
+              col = mix(col, vec3(0.42, 0.42, 0.40) * (0.55 + 0.45 * step(0.5, fract(f.y * 60.0))), ac);
             } else if (st < 3.5) { col = wall * 0.22 + 0.02; }  // curtain wall mullions
             else { col *= 0.90 + 0.18 * step(0.5, fract(pq.y * 0.5)); col *= mix(1.0, 0.86 + 0.2 * h21(floor(vec2(u, y) / vec2(0.30, 0.15))), lod); }
             // reveals in shade, glass with frames, blinds and rooms
@@ -441,6 +518,7 @@ export function createMaterials(T) {
             glass = mix(glass, vec3(0.055, 0.058, 0.06) + 0.05 * hb, far * 0.7);
             float fr = max(smoothstep(0.90 - e.x * 2.0, 0.93, abs(gq.x)), smoothstep(0.93 - e.y * 2.0, 0.95, abs(gq.y)));
             if (st < 1.5 || st > 3.5) fr = max(fr, max(1.0 - smoothstep(0.035, 0.05 + e.x * 2.0, abs(gq.x)), st < 0.5 ? 1.0 - smoothstep(0.02, 0.035 + e.y * 2.0, abs(gq.y)) : 0.0));
+            if (st > 1.5 && st < 2.5) fr = max(fr, 1.0 - smoothstep(0.03, 0.045 + e.x * 2.0, abs(fract(gq.x * (2.0 - nar) + 0.5 * nar) - 0.5) / (2.0 - nar)));   // sliding doors
             fr *= 1.0 - far;
             float lit = step(1.0 - vB.z, mix(hsh, hf2, st > 2.5 && st < 3.5 ? 0.45 : 0.12));
             lit = mix(lit, vB.z * 0.8, far);
@@ -451,8 +529,22 @@ export function createMaterials(T) {
             col = mix(col, st < 0.5 ? vec3(0.06, 0.058, 0.055) : st < 1.5 || st > 3.5 ? vec3(0.42, 0.41, 0.38) : vec3(0.05), fr * gl * 0.9);
             bE += lc * gl * (1.0 - fr) * lit * uNight * room * (0.30 + 0.75 * fract(hsh * 3.7)) * 1.25;
             bE += lc * hole * (1.0 - gl) * lit * uNight * 0.10;
-            bR = mix(0.88, blind > 0.5 ? 0.28 : 0.09, gl * (1.0 - fr));
-            if (y < gf && vB.w > 0.5) { // shops: piers, stall riser, awning or sign board, lit interior
+            bR = mix(0.88, blind > 0.5 ? 0.34 : st > 2.5 ? 0.30 : 0.16, gl * (1.0 - fr));   // old glass is never a perfect mirror: no white glint from the moon
+            if (y < gf && vB.w > 0.5) bE = vec3(0.0);
+            if (y < gf && vB.w > 1.5) { // apartment house on the seafront: open columns, planters, a lit glass lobby behind a railing
+              float sp = u / 7.4, sf = fract(sp), fs = fwidth(sp) + 0.002, fy = 0.03 + fwidth(y), sh = h21(vec2(floor(sp), seed + 5.0));
+              float colm = 1.0 - box1(sf, 0.055, 0.945, fs), beam = smoothstep(3.75 - fy, 3.75 + fy, y);
+              vec2 iq = vec2(sf * 7.4, y) - ${fx ? 'et * vec2(2.2, 0.0)' : 'vec2(0.0)'}; float pf = fract(iq.x / 1.55), pfw = fwidth(u) * 0.8 + 0.02;
+              float mull = 1.0 - box1(pf, 0.035, 0.965, pfw), gar = step(0.72, sh);
+              vec3 back = mix(vec3(0.030, 0.034, 0.036) * (1.0 + 0.8 * sm.r), vec3(0.16, 0.155, 0.145), mull * 0.6); back = mix(back, wall * 0.5 * (0.72 + 0.28 * step(0.18, fract(y / 0.28))), gar);
+              float plant = box1(y, 0.45, 0.95 + 0.35 * sb.r + 0.3 * sm.r, fy) * step(sh, 0.5), tub = box1(y, -1.0, 0.5, fy) * step(sh, 0.5);
+              float rail = (1.0 - plant) * (1.0 - tub) * box1(y, 0.1, 1.55, fy) * max(1.0 - smoothstep(0.12, 0.17 + fwidth(u) * 7.0, abs(fract(u * 7.0) - 0.5)), box1(y, 1.47, 1.55, fy)) * lod;
+              col = back; col = mix(col, vec3(0.035, 0.075, 0.025) * (0.5 + sm.r), plant); col = mix(col, wall * 0.75, tub); col = mix(col, vec3(0.05), rail * 0.85);
+              float post = max(colm, beam); col = mix(col, wall * (0.70 + 0.25 * sm.r) * (1.0 - 0.25 * box1(y, 3.75, 3.9, fy)), post);
+              bR = mix(0.24, 0.85, max(post, max(gar, max(plant, tub))));
+              bE += uNight * (1.0 - post) * (1.0 - gar) * (1.0 - 0.75 * max(rail, max(plant, tub))) * vec3(1.0, 0.76, 0.48) * step(0.25, sh) * (0.10 + 0.26 * smoothstep(0.0, 3.5, y)) * (1.0 - 0.7 * mull);
+              bE += col * vec3(1.0, 0.68, 0.40) * uNight * 0.45;
+            } else if (y < gf && vB.w > 0.5) { // shops: piers, stall riser, awning or sign board, lit interior
               float sp = u / 5.6, sf = fract(sp), sh = h21(vec2(floor(sp), seed + 5.0)), fs = fwidth(sp), fy = 0.03 + fwidth(y);
               float g = box1(sf, 0.08, 0.92, fs) * box1(y, 0.55, 3.1, fy), door = box1(sf, 0.42, 0.58, fs) * box1(y, 0.0, 2.7, fy);
               float mul = max(1.0 - smoothstep(0.012, 0.018 + fs, abs(fract(sf * 3.0) - 0.5) / 3.0 * 1.0), 1.0 - smoothstep(0.03, 0.05 + fy, abs(y - 2.55)));

@@ -17,7 +17,7 @@ precision highp float;
 #define PI 3.14159265
 varying vec3 vDir;
 uniform sampler2D uSky, uMie, uNoise;
-uniform float uGain, uCover, uDark, uCirrus, uStars, uAurora, uTime, uFlash, uEyeY, uFrame, uDisc, uStorm, uRain;
+uniform float uGain, uCover, uDark, uCirrus, uStars, uAurora, uTime, uFlash, uEyeY, uFrame, uDisc, uStorm, uRain, uVeil;
 uniform vec4 uBolt; // direction, strength of the current flash
 uniform int uSteps;
 uniform vec3 uSun, uSunCol, uCloudDir, uCloudSun, uCloudAmb, uCirrusCol, uNightCol, uMoon, uMoonCol, uGround;
@@ -54,13 +54,18 @@ vec3 stars(vec3 d) {
     s *= 0.75 + 0.25 * sin(uTime * (3.0 + 6.0 * fract(h * 131.0)) + h * 900.0);
   }
   vec3 col = s * mix(vec3(1.0, 0.72, 0.5), vec3(0.65, 0.8, 1.0), fract(h * 313.0));
-  // milky way
-  float band = dot(q, normalize(vec3(0.55, 0.35, 0.76)));
-  vec2 m = vec2(atan(q.x, q.z) * 0.32, band * 0.9);
-  float n = texture2D(uNoise, m).b, n2 = texture2D(uNoise, m * 3.0 + 0.3).g;
-  float mw = exp(-band * band * 16.0) * (0.35 + 0.65 * n) * (0.5 + 0.7 * n2);
-  mw *= 1.0 - 0.75 * exp(-band * band * 180.0) * smoothstep(0.35, 0.8, texture2D(uNoise, m * 1.7 + 0.6).b);
-  col += mw * vec3(0.085, 0.085, 0.11);
+  // milky way, laid out along its own great circle
+  const vec3 B = vec3(0.5493, 0.3495, 0.7590), T1 = vec3(-0.8101, 0.0, 0.5863); // its pole, and a direction inside it
+  float band = dot(q, B), b2 = band * band;
+  // faint dust of stars, thicker along the band
+  p = q * 290.0; id = floor(p); h = hash13(id + 5.3);
+  col += vec3(0.75, 0.85, 1.0) * step(0.975 - 0.035 * exp(-b2 * 10.0), h) * smoothstep(0.40, 0.05, length(fract(p) - 0.5)) * (0.10 + 0.30 * fract(h * 719.0));
+  if (b2 < 0.3) {
+    vec2 m = vec2(atan(dot(q, T1), dot(q, cross(B, T1))), band) / PI;
+    float n = textureLod(uNoise, m * 2.0, 0.0).b, n2 = textureLod(uNoise, m * 7.0 + 0.3, 0.0).b, dust = textureLod(uNoise, m * 4.0 + vec2(0.6, 0.1), 0.0).b;
+    float mw = exp(-b2 * 15.0) * (0.15 + 0.95 * n) * (0.55 + 0.65 * n2) * (1.0 - 0.85 * exp(-b2 * 90.0) * smoothstep(0.42, 0.78, dust));
+    col += mw * mix(vec3(0.075, 0.090, 0.135), vec3(0.150, 0.115, 0.100), exp(-b2 * 45.0) * n);
+  }
   return col * uStars;
 }
 
@@ -116,11 +121,11 @@ float cloudDensity(vec2 p, float h, float lod) {
   float r = cloudShape(p, lod);
   float thr = 1.0 - uCover;
   float body = (r - thr) / (0.22 + 0.55 * uCover);                 // 0 at the edge, grows inwards
-  float d = body - h * 0.75 - (1.0 - smoothstep(0.0, 0.08, h)) * 0.12;
+  float d = body + 0.55 * smoothstep(0.92, 1.12, uCover) - h * 0.75 - (1.0 - smoothstep(0.0, 0.08, h)) * 0.12;
   if (d < -0.1) return 0.0;
   vec2 e = p / 3.8 + vec2(h * 0.23, -h * 0.17);
   d -= (textureLod(uNoise, e, lod + 0.5).g - 0.35) * 0.34 * (1.0 - 0.45 * uDark);
-  d -= (textureLod(uNoise, p / 1.1176 + h * 0.4, lod + 1.5).g - 0.5) * 0.16;
+  d -= (textureLod(uNoise, p / 1.1176 + h * 0.13, lod + 1.5).g - 0.5) * 0.16;
   return clamp(d * 1.9, 0.0, 1.0);
 }
 
@@ -138,7 +143,7 @@ vec4 clouds(vec3 d, vec3 behind, float dither) {
   float lod = clamp(log2(CB * inv * 0.22), 0.0, 4.0);
   for (int i = 0; i < 12; i++) {
     if (i >= uSteps || trans < 0.03) break;
-    float h = (float(i) + 0.35 + 0.3 * dither) / float(uSteps);
+    float h = (float(i) + 0.40 + 0.2 * dither) / float(uSteps);
     float t = CB * inv + h * thick;                                  // limited parallax keeps edges crisp
     vec2 p = d.xz * t + uOff;
     float dn = cloudDensity(p, h, lod);
@@ -192,9 +197,10 @@ vec3 skyColor(vec3 dir, float dither) {
   vec3 d = dir;
   if (d.y < 0.0) d = normalize(vec3(d.x, 0.0, d.z));
   vec3 fog = flFogColor(d);
+  float veil = 1.0 - exp(-uVeil / (max(d.y, 0.0) + 0.05)); // falling rain and snow hang in front of the clouds too
   if (uStorm > 0.985) {
     float m = 1.0 - exp(-flMistDepth(d * 20000.0, 20000.0, uEyeY));
-    return mix(stormDeck(d, fog), fog, max(exp(-max(d.y, 0.0) * 26.0), m));
+    return mix(stormDeck(d, fog), fog, max(max(exp(-max(d.y, 0.0) * 26.0), m), veil));
   }
   vec3 col = atmosphere(d);
   col += uNightCol * (0.55 + 0.9 * pow(1.0 - d.y, 4.0));
@@ -207,9 +213,12 @@ vec3 skyColor(vec3 dir, float dither) {
   // high ice clouds, the first to catch the light before sunrise
   if (uCirrus > 0.01 && d.y > 0.02) {
     vec2 p = d.xz * (8.5 / (d.y + 0.06)) + uOff * 0.6;
-    float w = texture2D(uNoise, p * vec2(0.012, 0.030) + 0.13).b;
-    float s = texture2D(uNoise, p * vec2(0.034, 0.115) + w * 0.12).b;
-    float c = smoothstep(1.0 - 0.75 * uCirrus, 1.25, w * 0.62 + s * 0.55) * smoothstep(0.02, 0.16, d.y);
+    float w = texture2D(uNoise, p * 0.017 + 0.13).b, v = texture2D(uNoise, p * 0.041 + 0.57).b;
+    // combed by the wind: fibres that bend with the large pattern, in two sizes
+    vec2 q = vec2(p.x * 0.86 + p.y * 0.51, p.y * 0.86 - p.x * 0.51) + vec2(0.0, (w - 0.5) * 3.2 + (v - 0.5) * 0.8);
+    float s = texture2D(uNoise, q * vec2(0.026, 0.078)).b, t = texture2D(uNoise, q * vec2(0.074, 0.19) + 0.37).b;
+    float body = smoothstep(1.02 - 0.62 * uCirrus, 1.35 - 0.35 * uCirrus, w * 0.72 + v * 0.38);
+    float c = body * (0.30 + 0.70 * smoothstep(0.25, 0.95, s * 0.62 + t * 0.45)) * (0.72 + 0.42 * t) * smoothstep(0.02, 0.16, d.y);
     float cs = dot(d, uCloudDir);
     col = mix(col, uCirrusCol * (0.5 + 0.35 * hg(cs, 0.6)) + uCloudAmb * 0.7, clamp(c * 0.8, 0.0, 0.85));
   }
@@ -230,7 +239,7 @@ vec3 skyColor(vec3 dir, float dither) {
   // join with the fog colour used by the terrain at the horizon
   float join = exp(-max(d.y, 0.0) * 26.0);
   float mist = 1.0 - exp(-flMistDepth(d * 20000.0, 20000.0, uEyeY));
-  col = mix(col, fog, max(join, mist));
+  col = mix(col, fog, max(max(join, mist), veil));
   return col;
 }
 
@@ -256,7 +265,7 @@ export function createDome(noise, scatter) {
   const v = () => ({ value: new THREE.Vector3() }), n = (x = 0) => ({ value: x });
   const uniforms = {
     uSky: { value: sky }, uMie: { value: mie }, uNoise: { value: noise }, flSky: { value: fogData },
-    uGain: n(1), uCover: n(0.3), uDark: n(), uCirrus: n(0.5), uStars: n(), uAurora: n(), uTime: n(), uFlash: n(), uEyeY: n(), uFrame: n(), uDisc: n(1), uStorm: n(), uRain: n(), uBolt: { value: new THREE.Vector4(0, 1, 0, 0) },
+    uGain: n(1), uCover: n(0.3), uDark: n(), uCirrus: n(0.5), uStars: n(), uAurora: n(), uTime: n(), uFlash: n(), uEyeY: n(), uFrame: n(), uDisc: n(1), uStorm: n(), uRain: n(), uVeil: n(), uBolt: { value: new THREE.Vector4(0, 1, 0, 0) },
     uSteps: n(8), uSun: v(), uSunCol: v(), uCloudDir: v(), uCloudSun: v(), uCloudAmb: v(), uCirrusCol: v(), uNightCol: v(),
     uMoon: v(), uMoonCol: v(), uGround: v(), uOff: { value: new THREE.Vector2() },
   };

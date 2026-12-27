@@ -28,7 +28,8 @@ export const route = {
 
 // The journey opens on a wide straight road, to feel the speed; it also closes on it, so the lap joins up.
 export const OPEN = { len: 15000, blend: 2500, half: 10 };
-const OPEN_SCALE = { curve: 0, tight: 0, hill: 0.15 };
+const AVENUE = 9.5; // the whole route is a wide avenue: no narrow stretches
+const OPEN_SCALE = { curve: 0, hill: 0.15 };
 const smooth = (k) => { const c = Math.max(0, Math.min(1, k)); return c * c * (3 - 2 * c); };
 
 function param(s, key) {
@@ -36,16 +37,17 @@ function param(s, key) {
   const v = r.stage.road[key] + (r.next.road[key] - r.stage.road[key]) * r.blend;
   const w = ((s % TOTAL_M) + TOTAL_M) % TOTAL_M;
   const k = Math.min(smooth((w - OPEN.len) / OPEN.blend), smooth((TOTAL_M - w) / OPEN.blend)); // 0 = open straight
-  if (key === 'half') return OPEN.half + (v - OPEN.half) * k;
+  if (key === 'half') return OPEN.half + (Math.max(v, AVENUE) - OPEN.half) * k;
   return v * (OPEN_SCALE[key] + (1 - OPEN_SCALE[key]) * k);
 }
 
 const TAU = Math.PI * 2;
 export const road = {
+  // Long sweeping curves (radius 800 m or more), so even flat out they can be ridden. Phase starts at the end
+  // of the opening straight: the first thing after it is one long bend.
   x(s) {
-    const c = param(s, 'curve'), t = param(s, 'tight');
-    return c * (Math.sin((TAU * s) / 1400) + 0.45 * Math.sin((TAU * s) / 617 + 1.7))
-      + t * (Math.sin((TAU * s) / 263) * Math.max(0, Math.sin((TAU * s) / 2300 + 0.6)) * 1.4);
+    const c = param(s, 'curve'), u = s - OPEN.len;
+    return c * (3.2 * Math.sin((TAU * u) / 3600) + 0.8 * Math.sin((TAU * u) / 1900));
   },
   y(s) {
     const h = param(s, 'hill');

@@ -7,8 +7,9 @@ import { createMaterials, U } from './materials.js';
 import { createProps } from './props.js';
 import { Chunk, FarTile, L, FL } from './chunk.js';
 import { Landmarks } from './landmarks.js';
-import { waterLevel, BIOMES, TUNNEL, tunnelAt } from './biomes.js';
+import { waterLevel, BIOMES, tunnelSpan } from './biomes.js';
 import { pickTier, Governor } from './quality.js';
+import { bakeRelief } from './relief.js';
 
 const REC = 23; // matrix 16 + colour 3 + extra 4
 
@@ -51,9 +52,10 @@ class Batch {
 export function create(ctx) {
   const mobile = !!ctx.quality.mobile, { scene, state, camera } = ctx;
   let T = pickTier(state.quality, mobile);
+  let relief = bakeRelief(ctx.renderer, T.detail ? 1024 : 512); U.uRelief.value = relief.texture;
   const M = createMaterials(T), root = new THREE.Group(); root.name = 'world'; scene.add(root);
   const gov = new Governor(); let clock = performance.now();
-  const landmarks = new Landmarks(root, M);
+  const landmarks = new Landmarks(root, M, () => T);
   const jobs = [];
 
   // ---- everything whose size depends on the quality level -----------------------------------
@@ -123,14 +125,14 @@ export function create(ctx) {
   };
 
   // ---- what the rider sees --------------------------------------------------------------------
-  const cam4 = new THREE.Vector3(), PL = new Float64Array(16), fr = new THREE.Frustum(); let yaw = 0, tunEnd = 0, rx = 0;
+  const cam4 = new THREE.Vector3(), PL = new Float64Array(16), fr = new THREE.Frustum(); let yaw = 0, tun = null, rx = 0;
   function look(s) {
     camera.updateWorldMatrix(true, false); camera.matrixWorldInverse.copy(camera.matrixWorld).invert();
     fr.setFromProjectionMatrix(_m.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse), camera.coordinateSystem, camera.reversedDepth);
     for (let i = 0; i < 4; i++) { const p = fr.planes[i]; PL[i * 4] = p.normal.x; PL[i * 4 + 1] = p.normal.y; PL[i * 4 + 2] = p.normal.z; PL[i * 4 + 3] = p.constant; } // four sides
     cam4.setFromMatrixPosition(camera.matrixWorld); const e = camera.matrixWorld.elements; yaw = Math.atan2(e[8], e[10]) + e[1] * 0.5 + camera.fov * 0.02;
     // deep inside a tunnel nothing beside it is visible
-    tunEnd = tunnelAt(route.at(s).stage.biome, s, -14) ? s - (mod(s, TUNNEL.period) - TUNNEL.at) + TUNNEL.len : 0; rx = road.x(s);
+    tun = tunnelSpan(route.at(s).stage.biome, s, -14); rx = road.x(s);
   }
     function gather(q, s) {
     const origin = Math.floor(s / L) * L, { near, far, name, soft, rad } = q, k = gov.k, nd = q.nd * (0.5 + 0.5 * k), md = q.md * (0.35 + 0.65 * k); let nn = 0, nf = 0, bn = 0, bf = 0, sh = 0;
@@ -147,7 +149,7 @@ export function create(ctx) {
           const h = a[j + 12] * 7.31, hf = h - Math.floor(h);
           if (thin && hf > k + 0.05) continue;
           if (soft && d > md * 0.45 && hf > 1.12 - (d / md - 0.45) * 1.6) continue;                      // plants thin out before they end
-          if (tunEnd && ps < tunEnd && ps > tunEnd - TUNNEL.len) { const lx = a[j + 12] - road.x(ps); if (lx > 14 || lx < -14) continue; }
+          if (tun && ps < tun.b && ps > tun.a) { const lx = a[j + 12] - road.x(ps); if (lx > 14 || lx < -14 || a[j + 13] > road.y(ps) + 9) continue; }
           let isFar = far && d > nd;
           if (d < -6) { // behind: mirrors, plus shadow casters right beside the bike
             const lx = a[j + 12] - rx; if (Math.abs(lx) > 16 - d * 0.6) continue;
@@ -178,7 +180,7 @@ export function create(ctx) {
     let left = all ? types.length : Math.ceil(types.length / 6);
     for (let i = 0; i < types.length && left > 0; i++) { const q = types[cursor = (cursor + 1) % types.length]; if (all || q.dirty || Math.abs(s - q.at) > 8 || Math.abs(yaw - q.yaw) > 0.03) { gather(q, s); left--; } }
     for (const q of types) { const a = q.near, b = q.far; if (a.mesh) a.mesh.position.z = s - a.origin; if (b && b.mesh) b.mesh.position.z = s - b.origin; }
-    for (const c of chunks) c.terrain.userData.hidden = tunEnd > 0 && c.s0 >= tunEnd - TUNNEL.len - 1 && c.s0 + L <= tunEnd + 1;
+    for (const c of chunks) c.terrain.userData.hidden = !!tun && c.s0 >= tun.a - 1 && c.s0 + L <= tun.b + 1;
   }
 
   const tmp = new THREE.Vector3();
@@ -198,7 +200,7 @@ export function create(ctx) {
   let first = true;
   function uniforms(s, dt, realDt) {
     const w = ctx.weather, storm = w.storm || 0;
-    U.uTime.value = (U.uTime.value + dt) % 3600; U.uNight.value = ctx.night || 0; U.uWet.value = w.wetness || 0; U.uRain.value = w.rain || 0; U.uS.value = mod(s, 1536);
+    U.uTime.value = (U.uTime.value + dt) % 3600; U.uNight.value = ctx.night || 0; U.uWet.value = w.wetness || 0; U.uRain.value = w.rain || 0; U.uS.value = mod(s, 7680);
     U.uWind.value += (0.30 + 0.35 * (w.rain || 0) + 1.0 * storm + 0.25 * (w.snow || 0) - U.uWind.value) * Math.min(1, dt * 0.7);
     const q = route.at(s), a = BIOMES[q.stage.biome], b = BIOMES[q.next.biome];
     U.uSnow.value = (q.stage.biome === 'alps_snow' ? 1 - q.blend : 0) + (q.next.biome === 'alps_snow' ? q.blend : 0);
@@ -213,7 +215,7 @@ export function create(ctx) {
     if (ctx.sunDir) U.uSunView.value.copy(tmp.copy(ctx.sunDir)).transformDirection(camera.matrixWorldInverse);
     // water
     const wet = (x) => { const r = route.at(x); return (BIOMES[r.stage.biome].water ? 1 : 0) + (BIOMES[r.next.biome].water && r.blend > 0 ? 1 : 0); };
-    water.visible = !tunEnd && wet(s) + wet(s + 2000) + wet(s + 5800) > 0;
+    water.visible = !tun && wet(s) + wet(s + 2000) + wet(s + 5800) > 0;
     if (water.visible) {
       const P = water.geometry.attributes.position, C = water.geometry.attributes.color, W = WX.length;
       for (let j = 0; j < WZ.length; j++) {
@@ -236,7 +238,7 @@ export function create(ctx) {
   function warmUp() {
     if (warm) root.remove(warm); warm = new THREE.Group(); warmN = 0; root.add(warm);
     const add = (m) => { m.frustumCulled = false; m.scale.setScalar(1e-5); m.castShadow = m.receiveShadow = m.material === M.solid || m.material === M.building || m.material === M.leaf; warm.add(m); };
-    for (const k of ['solid', 'hero', 'water', 'fall', 'cloud', 'cloudTop']) add(new THREE.Mesh(props.hydrant.near, M[k]));
+    for (const k of ['solid', 'hero', 'water', 'fall', 'cloud', 'cloudTop', 'peak']) add(new THREE.Mesh(props.hydrant.near, M[k]));
     const one = (k) => { const g = props[k].near.clone(); if (props[k].extra) g.setAttribute('aB', new THREE.InstancedBufferAttribute(new Float32Array(4), 4)); return new THREE.InstancedMesh(g, props[k].mat, 1); };
     for (const k of ['rock', 'tree', 'building', 'board']) { const m = one(k); m.setMatrixAt(0, new THREE.Matrix4()); m.setColorAt(0, new THREE.Color(1, 1, 1)); add(m); }
   }

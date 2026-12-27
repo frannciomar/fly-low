@@ -41,10 +41,10 @@ export function buildControls(b, right) {
     b.add('metal', sweep([[-0.112, 0.004, -0.03], [-0.114, 0.022, -0.042], [-0.110, 0.05, -0.052]], { r: 0.0045, side: V(1, 0, 0), seg: 8, rad: 8 }), null, GUN);
     b.add('satin', lathe([[0, -0.021], [0.013, -0.021], [0.0165, -0.018], [0.0185, 0.0], [0.0185, 0.004]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0xa88a4c);
     b.add('satin', lathe([[0.0185, 0.003], [0.019, 0.014]], 30), { p, r: [-Math.PI / 2, 0, 0] }, 0xc9c4b4);
-    b.add('metal', grid((u, v, o) => {
+    b.add('satin', grid((u, v, o) => {
       const a = u * Math.PI * 2, k = [[0.0215, 0], [0.0218, 0.0085], [0.0204, 0.0105], [0.0145, 0.0108], [0.0137, 0.0096], [0, 0.0096]][Math.round(v * 5)];
       const r = k[0] * (1 + (k[0] > 0.016 ? 0.035 * Math.sign(Math.sin(a * 16)) : 0)); o.set(Math.cos(a) * r, Math.sin(a) * r, k[1]);
-    }, 64, 5, { wrap: true }), { p: [p[0], p[1] + 0.013, p[2]], r: [-Math.PI / 2, 0, 0] }, 0x24262a); b.tag = null;
+    }, 64, 5, { wrap: true }), { p: [p[0], p[1] + 0.013, p[2]], r: [-Math.PI / 2, 0, 0] }, 0x4a4d53); b.tag = null;
   } else {
     b.add('metal', lathe([[0.0085, -0.006], [0.0085, 0.006], [0.007, 0.0075], [0.004, 0.0075]], 20), { p: [-0.122, 0.004, -0.03], r: X90 }, GOLD);
   }
@@ -97,7 +97,7 @@ function finger(f, path, pads) {
     const rr = f.r * lerp(1.06, 0.82, t) + (h * e * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(a), 4)), 0.5) - 0.0008);
     c.getPoint(t, o).addScaledVector(X, Math.sin(ang) * rr).addScaledVector(U, Math.cos(ang) * rr);
   }, 8, 8);
-  return [sleeve, [pad(0.23, 0.42, 0.85, 0.0032), pad(0.52, 0.70, 0.8, 0.0022)]];
+  return [sleeve, [pad(0.20, 0.40, 0.70, 0.0026)]];
 }
 
 function morphMesh(geos, mat) { // geos: [Batch-prepped base, reach]
@@ -112,7 +112,7 @@ function morphMesh(geos, mat) { // geos: [Batch-prepped base, reach]
 export function buildReachFingers(root, group, mats) {
   const make = (path) => {
     const b = new Batch(root);
-    FINGERS.slice(0, 2).forEach((f) => { const [s, p] = finger(f, path(f), true); b.add('glove', s, null, GLOVE); b.add('satin', p[0], null, PAD); b.add('satin', p[1], null, PAD); });
+    FINGERS.slice(0, 2).forEach((f) => { const [s, p] = finger(f, path(f), true); b.add('glove', s, null, GLOVE); b.add('satin', p[0], null, GLOVE); });
     const g = new THREE.Group(); b.build(g, mats); return g.children.map((c) => c.geometry);
   };
   const w = make(wrapPath), r = make(reachPath);
@@ -122,9 +122,10 @@ export function buildReachFingers(root, group, mats) {
 }
 
 export function buildHand(b) {
-  FINGERS.slice(2).forEach((f) => { const [s, p] = finger(f, wrapPath(f), true); b.add('glove', s, null, GLOVE); b.add('satin', p[0], null, PAD); b.add('satin', p[1], null, PAD); });
+  FINGERS.slice(2).forEach((f) => { const [s, p] = finger(f, wrapPath(f), true); b.add('glove', s, null, GLOVE); b.add('satin', p[0], null, GLOVE); });
   // thumb hooks under the grip beside the switch block
   b.add('glove', sweep([[-0.022, 0.020, 0.058], [-0.040, 0.017, 0.040], [-0.0535, 0.011, 0.0215], [-0.0545, -0.004, 0.0195], [-0.047, -0.019, 0.013]], { r: (t) => { const q = lerp(0.0155, 0.0102, t) + 0.0008 * Math.exp(-Math.pow((t - 0.58) / 0.07, 2)); return [q, q * 0.93]; }, side: V(0.4, 1, 0), seg: 22, rad: 13, n: 2.3 }), null, GLOVE);
+  b.add('glove', blob(0.0150, 0.0125, 0.027, { n: 2.3, m: 2.3, nu: 16, nv: 10 }), { p: [-0.0335, 0.0165, 0.0455], r: [0.05, 0.45, 0.35] }, GLOVE); // web between thumb and palm
   // back of the hand, tendons and knuckle rise
   const body = sweep([[0.004, 0.004, 0.118], [0.001, 0.013, 0.094], [-0.002, 0.021, 0.066], [-0.002, 0.0265, 0.04], [-0.0015, 0.0285, 0.018], [-0.001, 0.0285, -0.001]], {
     r: (t) => [lerp(0.0285, 0.0475, smooth(0, 0.62, t)) - 0.002 * smooth(0.8, 1, t), lerp(0.0215, 0.0125, smooth(0.1, 0.95, t))],
@@ -149,26 +150,27 @@ export function buildHand(b) {
     const a = u * 2 - 1, e = Math.pow(Math.max(0, 1 - Math.pow(Math.abs(a), 6)), 0.5) * Math.pow(Math.max(0, 1 - Math.pow(Math.abs(v * 2 - 1), 6)), 0.5);
     o.set(a * lerp(0.026, 0.033, v), lerp(0.0335, 0.0402, v) + 0.0058 * Math.pow(e, 0.5) - 0.0075 * a * a + 0.0012 * Math.sin(v * 38) * e, lerp(0.074, 0.040, v) + 0.006 * Math.abs(a));
   }, 14, 26, { toward: V(0, 9, 3) }), null, 0x131417);
-  // gauntlet cuff, strap and piping
-  const cuff = [[0.003, 0.010, 0.094], [0.011, 0.006, 0.118], [0.022, 0.001, 0.142], [0.036, -0.004, 0.166]];
-  b.add('glove', sweep(cuff, { r: (t) => [lerp(0.0325, 0.043, t), lerp(0.026, 0.036, t)], side: V(1, 0, 0), seg: 10, rad: 28, n: 2.3, cap: false, disp: (t) => 0.0016 * Math.pow(t, 14) }), null, GLOVE2);
-  const cc = new THREE.CatmullRomCurve3(cuff.map((q) => V(...q)));
-  const ringAt = (t, len, add, key, col, n = 2.3) => {
-    const p = cc.getPoint(t), d = cc.getTangent(t);
-    b.add(key, sweep([p.clone().addScaledVector(d, -len / 2), p.clone().addScaledVector(d, len / 2)], { r: [lerp(0.0325, 0.043, t) + add, lerp(0.026, 0.036, t) + add], side: V(1, 0, 0), seg: 2, rad: 28, n, cap: 'flat' }), null, col);
-  };
-  ringAt(0.26, 0.017, 0.0018, 'satin', 0x101114); ringAt(0.93, 0.004, 0.002, 'satin', ACC);
-  b.add('satin', blob(0.010, 0.004, 0.0065, { n: 5, m: 5 }), { p: [0.008, 0.0345, 0.111], r: [0.2, 0.3, 0] }, ACC);
+  // wrist strap with its buckle; the gauntlet itself belongs to the forearm, so the wrist can bend
+  const w = V(...WRIST), d = V(0.011, -0.004, 0.024).normalize();
+  b.add('satin', sweep([w.clone().addScaledVector(d, -0.013), w.clone().addScaledVector(d, 0.004)], { r: [0.0342, 0.0282], side: V(1, 0, 0), seg: 2, rad: 28, n: 2.3, cap: 'flat' }), null, 0x101114);
+  b.add('satin', blob(0.0105, 0.0032, 0.0062, { n: 5, m: 5 }), { p: [0.004, 0.0372, 0.0985], r: [0.2, 0.3, 0] }, ACC);
+  b.add('metal', blob(0.0036, 0.0016, 0.0044, { n: 5, m: 5, nu: 10, nv: 4 }), { p: [0.0125, 0.0365, 0.0975], r: [0.2, 0.3, -0.12] }, 0xb9bdc2);
 }
 
-export const WRIST = [0.020, 0.001, 0.138], ELBOW = [0.17, -0.075, 0.39];
+export const WRIST = [0.007, 0.0075, 0.104], ELBOW = [0.17, -0.075, 0.39];
 /** Forearm, separate from the hand so it can follow the rider's elbow. */
 export function buildArm(b) {
-  const arm = [[0.020, 0.001, 0.138], [0.045, -0.007, 0.185], [0.080, -0.022, 0.245], [0.122, -0.044, 0.315], [0.17, -0.075, 0.39]];
-  const ar = (t) => [lerp(0.0385, 0.060, t), lerp(0.0325, 0.054, t)];
+  b.add('glove', blob(0.0325, 0.0268, 0.031, { n: 2.3, m: 2, nu: 26, nv: 12 }), { p: WRIST }, GLOVE); // wrist joint
+  // gauntlet: starts at the strap, flares over the sleeve, piped at the edge
+  const cuff = [WRIST, [0.014, 0.0045, 0.122], [0.024, 0.0002, 0.144], [0.037, -0.0052, 0.170]], cr = (t) => [lerp(0.0330, 0.0475, Math.pow(t, 1.3)), lerp(0.0272, 0.0410, Math.pow(t, 1.3))];
+  b.add('glove', sweep(cuff, { r: cr, side: V(1, 0, 0), seg: 16, rad: 30, n: 2.3, cap: false, disp: (t, phi) => 0.0010 * Math.sin(t * 26 + Math.sin(phi * 2)) * t }), null, GLOVE2);
+  const cc = new THREE.CatmullRomCurve3(cuff.map((q) => V(...q))), end = cc.getPoint(1), dir = cc.getTangent(1);
+  b.add('satin', sweep([end.clone().addScaledVector(dir, -0.0035), end.clone().addScaledVector(dir, 0.0015)], { r: [0.0482, 0.0417], side: V(1, 0, 0), seg: 2, rad: 30, n: 2.3, cap: 'flat' }), null, ACC);
+  const arm = [[0.021, 0.001, 0.138], [0.045, -0.007, 0.185], [0.080, -0.022, 0.245], [0.122, -0.044, 0.315], [0.17, -0.075, 0.39]];
+  const ar = (t) => [lerp(0.0365, 0.060, t), lerp(0.0305, 0.054, t)];
   b.add('textile', sweep(arm, {
     r: ar, side: V(1, 0, 0), seg: 38, rad: 28, n: 2.2, cap: false,
-    disp: (t, phi) => 0.0034 * Math.sin(t * 34 + Math.sin(phi * 2 + t * 5) * 1.5) * Math.exp(-t * 2.2) + 0.0022 * Math.sin(phi * 3 + t * 13) * t - 0.004 * Math.exp(-t * 60),
+    disp: (t, phi) => (0.0034 * Math.sin(t * 34 + Math.sin(phi * 2 + t * 5) * 1.5) * Math.exp(-t * 2.2) + 0.0022 * Math.sin(phi * 3 + t * 13) * t) * smooth(0.10, 0.24, t),
   }), null, { slot: SLOT.sleeve });
   const ac = new THREE.CatmullRomCurve3(arm.map((q) => V(...q)));
   const panel = (t0, t1, a0, a1, h, key, col) => b.add(key, grid((u, v, o) => {
@@ -177,7 +179,7 @@ export function buildArm(b) {
     const g = lerp(a0, a1, u), [ra, rb] = ar(t), k = h * e + 0.0012;
     ac.getPoint(t, o).addScaledVector(X, Math.sin(g) * (ra + k)).addScaledVector(U, Math.cos(g) * (rb + k));
   }, 10, 16, { flip: true }), null, col);
-  panel(0.2, 0.85, -0.55, 0.55, 0.0065, 'satin', PAD);
-  panel(0.1, 1, 0.72, 0.92, 0.0022, 'textile', ACC);
-  panel(0.1, 1, -0.92, -0.72, 0.0022, 'textile', ACC);
+  panel(0.22, 0.85, -0.55, 0.55, 0.0065, 'satin', PAD);
+  panel(0.15, 1, 0.72, 0.92, 0.0022, 'textile', ACC);
+  panel(0.15, 1, -0.92, -0.72, 0.0022, 'textile', ACC);
 }

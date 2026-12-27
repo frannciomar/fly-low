@@ -8,10 +8,10 @@ import { SLOT, themeOf } from './themes.js';
 const DEG = Math.PI / 180;
 const VMAX_DIAL = 450, REV_MAX = 15;
 const A0 = 210, SWEEP = 240; // degrees, anticlockwise from +X
-const SPEEDO = { r: 0.160, out: 0.180 }, TACH = { r: 0.073, out: 0.084, at: [-0.236, -0.062, -0.016] }, BOOST = { r: 0.050, out: 0.060, at: [0.222, -0.082, -0.016] };
-// LCD module: a strip below the hub while riding; it slides up over the dial to its full height for the menu
-export const LCD_W = 0.30, LCD_H = 0.1875, LCD_STRIP = 427 / 640;
-const LCD_Z = 0.019, LCD_RIDE_Y = -0.150, LCD_MENU_Y = 0.062;
+const SPEEDO = { r: 0.142, out: 0.160, at: [0, 0.034, 0] }, TACH = { r: 0.074, out: 0.085, at: [-0.232, -0.052, -0.016] }, BOOST = { r: 0.050, out: 0.060, at: [0.212, -0.066, -0.016] };
+// LCD module: a strip below the dial, clear of it, while riding; it slides up to its full height for the menu
+export const LCD_W = 0.28, LCD_H = 0.175, LCD_STRIP = 427 / 640;
+const LCD_Z = 0.019, LCD_RIDE_Y = -0.193, LCD_MENU_Y = 0.062;
 
 const SPEED = { max: VMAX_DIAL, minor: 5, mid: 10, major: 50, red: 400, warn: 350, big: [0, 100, 200, 300, 400], small: [50, 150, 250, 350, 450], sizes: [0.255, 0.140], radii: [0.655, 0.745] };
 const REVS = { max: REV_MAX, minor: 0.5, mid: 1, major: 3, red: 13, warn: 12, big: [0, 3, 6, 9, 12, 15], small: [], sizes: [0.34, 0], radii: [0.60, 0], tach: true };
@@ -43,7 +43,7 @@ function paintDial(c, d, D) {
   d.big.forEach((v) => num(v, d.radii[0], d.sizes[0])); d.small.forEach((v) => num(v, d.radii[1], d.sizes[1]));
   g.fillStyle = D.logo;
   if (d.tach) { font(0.17, 600); g.fillText(d.lines?.[0] ?? 'x1000', 0, R * 0.52); font(0.14, 500); g.fillText(d.lines?.[1] ?? 'r/min', 0, R * 0.70); }
-  else { font(0.125, 700); g.fillText(GAME_NAME, 0, -R * 0.29); font(0.11, 600); g.fillText('km/h', 0, R * 0.36); }
+  else { font(0.125, 700); g.fillText(GAME_NAME, 0, R * 0.66); font(0.12, 600); g.fillText('km/h', 0, R * 0.40); }
 }
 
 function reflectionTexture() { // soft sky crescent caught by the domed glass
@@ -66,8 +66,8 @@ function buildBody(b) {
     b.add('satin', lathe([[out + 0.003, 0.002], [out + 0.004, -0.004], [out + 0.001, -0.020], [out * 0.80, -0.050], [out * 0.45, -0.062], [0, -0.062]], 56), p, housing);
   }
   // one shell holds the three dials and the display
-  const half = [[0.150, -0.232], [0.182, -0.206], [0.196, -0.172], [0.262, -0.158], [0.296, -0.120], [0.300, -0.060], [0.272, -0.014], [0.205, 0.010], [0.150, 0.110]];
-  b.add('satin', plate([...half, ...half.slice().reverse().map(([x, y]) => [-x - (y > -0.17 && y < 0.02 ? 0.030 : 0), y])], 0.040, { spline: false, bevel: 0.009, tess: 0.05 }), { p: [0, 0, -0.082] }, housing);
+  const half = [[0.138, -0.276], [0.168, -0.256], [0.177, -0.166], [0.238, -0.150], [0.284, -0.112], [0.288, -0.052], [0.260, -0.004], [0.196, 0.024], [0.145, 0.135]];
+  b.add('satin', plate([...half, ...half.slice().reverse().map(([x, y]) => [-x - (y > -0.155 && y < 0.02 ? 0.030 : 0), y])], 0.040, { spline: false, bevel: 0.009, tess: 0.05 }), { p: [0, 0, -0.082] }, housing);
 }
 
 function needleGeometry(len, w, tail) {
@@ -101,7 +101,7 @@ export function createGauges(ctx, mats, lcdMat) {
     mesh(glass, glassMat, d, 0, 4);
     dials[key] = { needle, shadow, a: 0, v: 0 };
   });
-  mesh(lathe([[0.0075, -0.004], [0.0075, 0.002], [0.0055, 0.0048], [0, 0.0058]], 20), lampMat, pod).position.set(TACH.at[0] - 0.062, TACH.at[1] + 0.074, 0.002); // shift lamp
+  mesh(lathe([[0.0062, -0.034], [0.0062, 0.002], [0.0046, 0.0042], [0, 0.0050]], 20), lampMat, pod).position.set(-0.1725, 0.046, -0.010); // shift lamp
 
   const lcd = new THREE.Group(), fb = new Batch(); lcd.name = 'lcd'; pod.add(lcd);
   fb.add('satin', plate(roundRectPts(LCD_W + 0.022, LCD_H + 0.022, 0.012, 6), 0.007, { spline: false, bevel: 0.0025 }), { p: [0, 0, -0.0078] }, 0x0b0c0e);
@@ -118,7 +118,7 @@ export function createGauges(ctx, mats, lcdMat) {
   const show = (d, jitter) => { const r = (A0 - 90 - SWEEP * (d.a + jitter)) * DEG; d.needle.rotation.z = r; d.shadow.rotation.z = r; };
 
   return {
-    pod, tft, dials, menuZ: LCD_Z, face: maps[0].image,
+    pod, tft, dials, materials: [...faces, needleMat, capMat, glassMat], menuZ: LCD_Z, face: maps[0].image,
     get lcdY() { return lcd.position.y; }, get visible() { return lerp(LCD_STRIP, 1, Math.max(0, open)); },
     buildBody(meshMats) { const b = new Batch(); buildBody(b); const g = new THREE.Group(), out = b.build(g, meshMats); pod.children.filter((c) => c.userData.body).forEach((c) => pod.remove(c)); g.userData.body = true; pod.add(g); return out; },
     setOpen(o) { // 0 strip, 1 full screen

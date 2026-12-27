@@ -1,7 +1,8 @@
 // Two interchangeable engine voices with the same interface: { out, set(drive) }.
 // Worklet: runs EngineDSP live. Fallback (no AudioWorklet, e.g. plain http): the same DSP is baked
 // into loops at several revs and crossfaded.
-import { EngineDSP } from './engine-dsp.js';
+import { EngineDSP, ENGINE_PARAMS } from './engine-dsp.js';
+import { TrafficDSP } from './traffic-dsp.js';
 
 const WORKLET_URL = new URL('./engine-worklet.js', import.meta.url);
 
@@ -9,15 +10,24 @@ export async function createWorkletEngine(ac) {
   if (!ac.audioWorklet || typeof AudioWorkletNode === 'undefined') throw new Error('AudioWorklet unavailable');
   await ac.audioWorklet.addModule(WORKLET_URL.href);
   const node = new AudioWorkletNode(ac, 'fly-low-engine', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
-  const get = (n) => node.parameters.get(n);
-  const P = { rpm: get('rpm'), load: get('load'), ignition: get('ignition'), crackle: get('crackle'), starter: get('starter'), limiter: get('limiter'), tape: get('tape'), level: get('level') };
+  const P = ENGINE_PARAMS.map((name) => ({ name, p: node.parameters.get(name), last: NaN }));
   return {
     out: node, node,
     set(e) { // the DSP smooths its inputs, plain writes are click-free
-      P.rpm.value = e.rpm; P.load.value = e.load; P.ignition.value = e.ignition; P.crackle.value = e.crackle;
-      P.starter.value = e.starter; P.limiter.value = e.limiter; P.tape.value = e.tape; P.level.value = e.level;
+      for (const q of P) { const v = e[q.name]; if (v !== q.last) { q.last = v; q.p.value = v; } }
     },
   };
+}
+
+// Traffic, sirens and helicopters: same worklet file. Without AudioWorklet the (light) DSP runs on the main thread.
+export function createTrafficNode(ac, worklet) {
+  if (worklet) {
+    const node = new AudioWorkletNode(ac, 'fly-low-traffic', { numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2] });
+    return { out: node, set: (m) => node.port.postMessage(m) };
+  }
+  const node = ac.createScriptProcessor(2048, 0, 2), dsp = new TrafficDSP(ac.sampleRate);
+  node.onaudioprocess = ({ outputBuffer: b }) => { const l = b.getChannelData(0), r = b.getChannelData(1); l.fill(0); r.fill(0); dsp.render(l, r, l.length); };
+  return { out: node, set: (m) => dsp.set(m) };
 }
 
 const BASE = [1250, 3200, 6200, 9200, 12800];
