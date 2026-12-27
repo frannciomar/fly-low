@@ -6,6 +6,7 @@ import * as THREE from 'three';
 import { V, lerp, clamp, smooth, blob, lathe, Batch, setFrag } from './geo.js';
 import { SLOT, slotted, crashUniform, wallUniform } from './themes.js';
 import { glassPoint } from './chassis.js';
+import { CRASH } from '../core/game.js';
 
 const rng = (s) => () => ((s = (s * 48271) % 2147483647) / 2147483647);
 const BURSTS = [0.45, 1.75, 3.0];
@@ -131,14 +132,10 @@ export function createWreck(ctx, mats, camera) {
     }
     const g = new THREE.BufferGeometry(), F = (x, m) => new THREE.BufferAttribute(new Float32Array(x), m); g.setAttribute('position', F(p, 3)); g.setAttribute('vel', F(v, 3)); g.setAttribute('seed', F(s, 4)); g.setIndex(ix); swarms.push(add(g, sparkMat, group, 9));
   }
-  // the shard that ends it, and the visor
-  const heroGeo = (() => {
-    const o = [[-0.030, -0.016], [0.004, -0.024], [0.040, 0.006], [0.010, 0.022], [-0.018, 0.012]], pos = [], col = [], tri = (a, b, c, k) => { pos.push(...a, ...b, ...c); for (let i = 0; i < 9; i++) col.push(k); }, z = 0.0015;
-    for (let i = 1; i < 4; i++) { tri([...o[0], z], [...o[i], z], [...o[i + 1], z], 0.12); tri([...o[0], -z], [...o[i + 1], -z], [...o[i], -z], 0.12); }
-    o.forEach((a, i) => { const b = o[(i + 1) % 5]; tri([...a, z], [...a, -z], [...b, -z], 1); tri([...a, z], [...b, -z], [...b, z], 1); });
-    const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute(pos, 3)); g.setAttribute('color', new THREE.Float32BufferAttribute(col, 3)); g.setAttribute('uv', new THREE.Float32BufferAttribute(new Array(pos.length / 3 * 2).fill(0), 2)); g.computeVertexNormals(); return setFrag(g, [0, 0, 0], 0, [0, 0, 0], 0, true);
-  })();
-  const hero = add(heroGeo, shardMat, face, 40), visorMat = crackMaterial(visorCrack, 0.53, 0.53); visorMat.depthTest = false;
+  // the visor cracks on its own with the impact; the dark comes in behind it, so the cracks stay on the black
+  const black = add(new THREE.PlaneGeometry(1, 1), new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0, depthTest: false, depthWrite: false, toneMapped: false, fog: false }), face, 45);
+  black.position.z = -0.0701;
+  const visorMat = crackMaterial(visorCrack, 0.53, 0.53); visorMat.depthTest = false;
   const visor = add(new THREE.PlaneGeometry(1, 1), visorMat, face, 50); visor.position.z = -0.07;
 
   let shards = null, cracks = null, screens = [], live = false, warm = 5, nodes = null;
@@ -196,11 +193,10 @@ export function createWreck(ctx, mats, camera) {
       nodes.heads.forEach((h, i) => { const s = h.userData.sd; loose(h, t, 0.75 + i * 0.55, [s * 0.045, 0.035, i ? 0.05 : -0.05], [0.35, s * 0.55, s * -0.4]); });
       nodes.levers.forEach((h, i) => loose(h, t, 1.5 + i * 1.15, [(i ? -1 : 1) * 0.03, 0.055, 0.06], [0.5, 0.9, 0.3]));
       nodes.pods.forEach((p) => loose(p, t, 2.6, [0.012, 0.012, 0.045], [-0.10, 0.07, 0.13], -0.006));
-      // last act: one shard crosses the whole view and meets the visor
-      const k = clamp((t - 3.4) / 1.6), z = lerp(-0.62, -0.085, Math.pow(k, 1.7)); hero.visible = t > 3.4;
-      hero.position.set(lerp(-0.10, 0.004, k) + (t > 5 ? 0.004 : 0), lerp(-0.03, 0.002, k), z); hero.rotation.set(lerp(4.2, 0.25, k), lerp(-5.5, 0.35, k), lerp(2.4, 0.6, k));
-      const h = 2 * 0.07 * Math.tan(camera.fov * Math.PI / 360); visor.scale.setScalar(h * Math.max(1, camera.aspect)); visor.visible = t >= 5;
-      visorMat.uniforms.uGrow.value = t < 5 ? 0 : 0.16 + (t - 5) * 5.5; visorMat.uniforms.uAmb.value = lerp(1, 0.55, ctx.night);
+      // the visor: star at the moment of impact, then the cracks keep creeping
+      const h = 2 * 0.07 * Math.tan(camera.fov * Math.PI / 360), wide = h * Math.max(1, camera.aspect); visor.scale.setScalar(wide); visor.visible = t > 0.05;
+      visorMat.uniforms.uGrow.value = t < 0.05 ? 0 : 0.18 + 0.20 * smooth(0.05, 0.22, t) + 0.55 * smooth(1.0, 4.6, t); visorMat.uniforms.uAmb.value = lerp(1, 0.55, ctx.night);
+      black.scale.set(wide * 1.3, wide * 1.3, 1); black.material.opacity = smooth(CRASH.black - 1.3, CRASH.black, t);
     },
   };
 }

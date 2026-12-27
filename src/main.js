@@ -69,7 +69,7 @@ function safe(m, fn, ...args) {
 
 let last = performance.now();
 let shake = 0;
-const CRASH_HITS = [[0, 2.2], [0.45, 1], [1.75, 1], [2.2, 1.5], [3.0, 1], [5.0, 2.4]];
+const CRASH_HITS = [[0, 2.6], [0.45, 1], [1.75, 1], [2.2, 1.5], [3.0, 1]];
 let tuck = 0, hang = 0, hangV = 0, jolt = 0, joltV = 0, lastGear = 1, surge = 0, lastSpeed = 0, crashing = false;
 function frame(now) {
   const dt = Math.min(0.05, (now - last) / 1000);
@@ -131,8 +131,12 @@ function frame(now) {
       camera.rotation.x += -0.10 * go + j * 0.030; camera.rotation.y += side * 0.10 * go + r * 0.016; camera.rotation.z += side * 0.42 * go + r * 0.030;
       rig.position.y -= 0.34 * go; rig.position.x += side * 0.22 * go;
     }
+    // the body does not stop with the bike: the head is flung forward and down over the dash, then sags back
+    const lunge = (1 - Math.exp(-t * 11)) * (0.4 + 0.6 * Math.exp(-t * 1.3));
+    camera.position.set(0, -0.06 * lunge, -0.19 * lunge); camera.rotation.x -= 0.22 * lunge * Math.exp(-t * 1.6);
     camera.fov += (ctx.baseFov - 9 - camera.fov) * Math.min(1, dt * 1.5);
-  } else { crashing = false; ctx.crashSide = st.lean < -0.05 ? -1 : 1; }
+  } else {
+    camera.position.set(0, 0, 0); crashing = false; ctx.crashSide = st.lean < -0.05 ? -1 : 1; }
   camera.updateProjectionMatrix();
 
   for (const m of modules) safe(m, 'update', ctx, sdt, dt);

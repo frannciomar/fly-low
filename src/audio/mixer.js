@@ -32,12 +32,15 @@ export function createMixer(ac, { mobile, impulse }) {
   // ---- buses ----
   const muffle = filter('lowpass', 19000, 0.5, pre);
   const world = gain(0, muffle);
-  const duckEngine = gain(1, world), duckAir = gain(1, world); // boltE, boltA: thunder pushes everything back
+  const ambVol = gain(1, world); // the rider's own volume for everything around the bike
+  const duckEngine = gain(1, world), duckAir = gain(1, ambVol); // boltE, boltA: thunder pushes everything back
   const boltE = gain(1, duckEngine), boltA = gain(1, duckAir);
   const engineLp = filter('lowpass', 15000, 0.4, boltE);
-  const engineEq = filter('peaking', 260, 0.8, engineLp, 1.5);
-  const engine = gain(0, engineEq);
-  const airBus = gain(1, boltA), road = gain(1, boltA), traffic = gain(0.9, world), ambience = gain(2.6, boltA);
+  const engineEq = filter('peaking', 260, 0.8, engineLp, 3);
+  const engineVol = gain(1, engineEq); // and for the engine
+  const engine = gain(0, engineVol);
+  // the engine leads: everything around it sits underneath
+  const airBus = gain(0.68, boltA), road = gain(0.62, boltA), traffic = gain(0.55, ambVol), ambience = gain(1.8, boltA);
 
   // ---- space: two convolvers, cross-faded when the place changes, unplugged while silent ----
   const send = gain(1), sendEngine = gain(0, send), sendRoad = gain(0, send), sendTraffic = gain(0, send);
@@ -61,5 +64,5 @@ export function createMixer(ac, { mobile, impulse }) {
   function thunderDuck(at, depth) {
     for (const g of [boltE.gain, boltA.gain]) { g.setTargetAtTime(1 - depth, at, 0.03); g.setTargetAtTime(1, at + 0.5, 0.7); }
   }
-  return { gain, filter, pre, world, muffle, engine, engineLp, duckEngine, duckAir, airBus, road, traffic, ambience, sendEngine, sendRoad, sendTraffic, space, thunderDuck };
+  return { gain, filter, pre, world, muffle, engineVol, ambVol, engine, engineLp, duckEngine, duckAir, airBus, road, traffic, ambience, sendEngine, sendRoad, sendTraffic, space, thunderDuck };
 }

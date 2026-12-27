@@ -9,7 +9,7 @@ export const QUALITIES = ['auto', 'baixa', 'media', 'alta'];
 const VMAX = 117; // m/s, about 420 km/h
 const POWER_ON = 111.1, POWER_OFF = 105; // the arcade power wakes at 400 km/h and holds down to 378
 // crash cinematic, in real seconds: impact -> pieces break -> debris reaches the visor -> black
-export const CRASH = { black: 5.2, end: 6.4, timeScale: 0.06 };
+export const CRASH = { black: 5.2, end: 7, timeScale: 0.06 };
 const OPTIONS_KEY = 'flylow.options.v1';
 // Gameplay options, changed on the panel while in slow motion. First value = follow the journey.
 export const OPTIONS = {
@@ -125,6 +125,7 @@ export function createGame(canvas, events) {
 
   function cycleOption(key, dir = 1) {
     if (key === 'quality') return cycleQuality(dir);
+    if (/^(music|vol):/.test(key)) { events.emit('music', key); return; } // the player and the volumes (audio/music.js)
     const list = OPTIONS[key];
     if (!list || (key === 'transito' && trafficLocked())) return;
     let i = list.indexOf(state.options[key]);
@@ -253,6 +254,7 @@ export function createGame(canvas, events) {
     }
     state.x = road.halfWidth(state.s) / 4;
     state.speed = 0; state.lean = 0; state.heading = 0; state.turn = 0; state.invulnerable = 3;
+    state.fade = 1; // back from black
     setPhase('idle');
     save();
     events.emit('respawn');
@@ -357,7 +359,7 @@ export function createGame(canvas, events) {
     state.day = state.clock >= 24 ? 2 : 1;
 
     // screen fade: 1 = black
-    const fadeTo = state.phase === 'crash' ? (state.phaseT > CRASH.black ? 1 : 0) : state.phase === 'intro' ? (state.phaseT < 0.35 ? 1 : 0) : 0;
+    const fadeTo = state.phase === 'crash' ? 0 : state.phase === 'intro' ? (state.phaseT < 0.35 ? 1 : 0) : 0;
     const rate = state.phase === 'crash' ? 14 : 0.9;
     state.fade += Math.sign(fadeTo - state.fade) * Math.min(Math.abs(fadeTo - state.fade), dt * rate);
 

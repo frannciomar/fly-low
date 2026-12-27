@@ -21,4 +21,5 @@ Todo o visual e o som são gerados em código (Three.js e WebAudio).
 
 **Conquistas só no ARCADE**, com o trânsito fixo em automático. NORMAL é pilotagem livre, até com a pista vazia, e não desbloqueia nada.
 
+**Música: no painel, aba **Música**, carregue arquivos do próprio aparelho (eles não são enviados a lugar nenhum) com a moto parada; na mesma aba ficam os volumes de motor, ambiente e música.
 **Moto parada:** toque no punho direito (ou segure R) para só acelerar o motor, sem sair do lugar.

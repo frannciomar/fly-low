@@ -13,7 +13,7 @@ const DANGER = '#d3122a', PBLUE = '#1448c8', WHITE = '#ffffff', M = 44; // M = s
 const S = { label: 42, body: 52, value: 64, title: 84 }; // type scale of the menus
 
 // ---- menu content ----
-const GROUPS = [['Mundo', ['clima', 'estacao', 'hora', 'temperatura']], ['Pista', ['modo', 'transito', 'policia', 'idioma']], ['Moto', ['tema', 'pintura', 'painel', 'quality']], ['Garagem', []]];
+const GROUPS = [['Mundo', ['clima', 'estacao', 'hora', 'temperatura']], ['Pista', ['modo', 'transito', 'policia', 'idioma']], ['Moto', ['tema', 'pintura', 'painel', 'quality']], ['Garagem', []], ['Música', []]];
 const NAME = { clima: 'Clima', estacao: 'Estação', hora: 'Hora', temperatura: 'Temperatura', transito: 'Trânsito', policia: 'Polícia', painel: 'Painel', tema: 'Moto', pintura: 'Pintura', modo: 'Modo', quality: 'Gráficos', idioma: 'Idioma' };
 const LABEL = { auto: 'Auto', limpo: 'Limpo', nublado: 'Nublado', chuva: 'Chuva', tempestade: 'Tempestade', neblina: 'Neblina', neve: 'Neve', primavera: 'Primavera', verao: 'Verão', outono: 'Outono', inverno: 'Inverno', amanhecer: 'Amanhecer', dia: 'Dia', entardecer: 'Entardecer', noite: 'Noite', normal: 'Normal', nenhum: 'Nenhum', leve: 'Leve', pesado: 'Pesado', desligada: 'Desligada', perseguicao: 'Perseguição', baixa: 'Baixa', media: 'Média', alta: 'Alta', digital: 'Digital', classico: 'Clássico', arcade: 'Arcade', seria: 'Séria', colorida: 'Colorida', feminina: 'Feminina', ...Object.fromEntries(Object.entries(BIKES).map(([k, b]) => [k, b.name])), pt: 'PT', en: 'EN', es: 'ES' };
 // line icons on a 24 grid, one stroke weight
@@ -31,7 +31,7 @@ const ICON = {
   modo: 'M13.500 3l-8 10.500h5.500l-1.500 7.500 9-11h-5.500z',
   quality: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4',
 };
-const TAB_H = 136, TAB_W = 226, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
+const TAB_H = 136, TAB_W = 184, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
 const HINT_KEY = 'flylow.slowhint.v1', LAST_KEY = 'flylow.last.v1';
 const TEMP = { serra: [6, 13], coast_rio: [24, 32], desert_atacama: [18, 31], coast_california: [15, 23], metro_ny: [9, 13], fjord_norway: [-6, -1], alps_snow: [-9, -3], paris: [10, 16], egypt: [27, 37], himalaya: [-4, 5], japan: [11, 19], brasil: [21, 28] };
 
@@ -82,6 +82,8 @@ export function createDash(ctx) {
   ctx.events.on('unlock', (e) => { if (e && BIKES[e.bike]) { news.push(e); acc = 1; } });
   ctx.events.on('powerOn', () => { powerT = 0; acc = 1; });
   ctx.events.on('respawn', () => { downed = false; lostT = 0; });
+  let trackT = 0; // the name of a new song, for a moment
+  ctx.events.on('track', () => { trackT = 3.5; acc = 1; });
 
   // ---- drawing helpers ----
   const text = (s, x, y, size, color = C.ink, { w = 600, align = 'left', max = 0, italic = false } = {}) => {
@@ -174,6 +176,34 @@ export function createDash(ctx) {
     row(b.mascotOpen, b.mascotGoal, (a, c) => { g.strokeStyle = b.mascotOpen ? C.accent : C.dim; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(a - 28, c - 14); g.quadraticCurveTo(a - 12, c - 20, a, c + 4); g.quadraticCurveTo(a + 12, c - 20, a + 28, c - 14); g.moveTo(a, c + 4); g.lineTo(a, c + 16); g.stroke(); }, `${t_(b.mascot)} · ${t_(b.powerName)}`);
     for (const s of b.skins.slice(1)) row(b.unlocked && s.unlocked, s.goal, (a, c) => swatch(b.id, s.id, a, c, 25), t_(LABEL[s.id]));
   }
+  const VOLUMES = [['motor', 'Motor'], ['amb', 'Ambiente'], ['musica', 'Música']];
+  function musicTab(dx) { // the song and its transport above, the three volumes below; colours and bars are the bike's own
+    const mu = ctx.music; if (!mu) return;
+    const x = M + dx, name = mu.count ? mu.name : t_('Nenhuma música');
+    text(name, x, 204, 56, mu.count ? C.ink : C.dim, { w: 700, max: 660 });
+    text(mu.count ? `${mu.index + 1}/${mu.count}` : ctx.state.phase === 'idle' ? '' : t_('Pare a moto para adicionar'), x, 244, 32, C.dim, { w: 600 });
+    const lv = mu.level();
+    if (C.rev === 'watts') for (let i = 0; i < 10; i++) { const h = 14 + 76 * lv * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.9 + clock * 7))); box(736 + dx + i * 25, 244 - h, 15, h, 6, C.accent); }
+    else revs(736 + dx, 244, 244, 90, lv, 12);
+    const button = (bx, w, key, draw) => { feedback(key, bx + dx, 266, w, 92); box(bx + dx, 266, w, 92, 22, C.line); draw(bx + dx + w / 2, 312); };
+    const tri = (cx, cy, d, s = 24) => { g.beginPath(); g.moveTo(cx - d * s * 0.7, cy - s); g.lineTo(cx + d * s * 0.9, cy); g.lineTo(cx - d * s * 0.7, cy + s); g.closePath(); g.fillStyle = C.ink; g.fill(); };
+    button(M, 180, 'music:prev', (cx, cy) => { tri(cx + 16, cy, -1); g.fillRect(cx - 28, cy - 24, 9, 48); });
+    button(244, 180, 'music:play', (cx, cy) => { if (mu.playing) { g.fillStyle = C.accent; g.fillRect(cx - 22, cy - 26, 15, 52); g.fillRect(cx + 7, cy - 26, 15, 52); } else tri(cx, cy, 1, 28); });
+    button(444, 180, 'music:next', (cx, cy) => { tri(cx - 16, cy, 1); g.fillStyle = C.ink; g.fillRect(cx + 19, cy - 24, 9, 48); });
+    button(644, 336, 'music:add', (cx, cy) => alpha(ctx.state.phase === 'idle' ? 1 : 0.4, () => text(`+ ${t_('Músicas')}`, cx, cy + 17, 50, C.ink, { w: 800, align: 'center', max: 300 })));
+    VOLUMES.forEach(([key, label], row) => {
+      const y = 378 + row * 86, n = mu.vol[key];
+      text(t_(label), x, y + 56, 42, C.dim, { w: 600, max: 220 });
+      for (const [bx, sign] of [[286, '-'], [896, '+']]) { feedback(`vol:${key}:${sign}`, bx + dx, y + 2, 84, 76); box(bx + dx, y + 2, 84, 76, 18, C.line); g.fillStyle = C.ink; g.fillRect(bx + dx + 24, y + 36, 36, 8); if (sign === '+') g.fillRect(bx + dx + 38, y + 22, 8, 36); }
+      for (let i = 0; i < 10; i++) box(392 + dx + i * 49, y + 54 - (14 + i * 3.4), 40, 14 + i * 3.4 + 12, 7, i < n ? C.accent : C.line);
+    });
+  }
+  function musicHit(x, y) {
+    if (y < 260) return 'menu';
+    if (y < 368) return x < 234 ? 'music:prev' : x < 434 ? 'music:play' : x < 634 ? 'music:next' : 'music:add';
+    const key = VOLUMES[Math.min(2, Math.max(0, Math.floor((y - 378) / 86)))][0];
+    return x < 381 ? `vol:${key}:-` : x > 884 ? `vol:${key}:+` : `vol:${key}:=${Math.min(10, Math.max(1, Math.floor((x - 392) / 49) + 1))}`;
+  }
   function cells(list, dx) { // 2 x 2 grid
     list.forEach((key, i) => {
       const x = (i % 2) * W / 2 + dx, y = TAB_H + (i >> 1) * CELL_H;
@@ -191,6 +221,7 @@ export function createDash(ctx) {
     rule(0, TAB_H - 3, W, 3); box(tw * at + 40, TAB_H - 9, tw - 80, 9, 4, C.accent);
     const list = GROUPS[tab][1], dx = (tab >= tabFrom ? 1 : -1) * (1 - k) * 90;
     if (tab === 3) { alpha(k, () => garageTab(dx)); return; }
+    if (tab === 4) { alpha(k, () => musicTab(dx)); return; }
     rule(W / 2 - 1.5, TAB_H + 34, 3, (list.length > 2 ? 2 : 1) * CELL_H - 68); rule(M, TAB_H + CELL_H - 1.5, W - 2 * M, 3);
     alpha(k, () => {
       cells(list, dx);
@@ -268,6 +299,7 @@ export function createDash(ctx) {
     const s = h * 0.70, yy = y + h * 0.75;
     const b = (fill, a, c) => { box(24, y, W - 48, h, 20, fill); if (c) { text(a, 56, yy, s, WHITE, { w: 800 }); text(c, W - 56, yy, s, WHITE, { w: 700, align: 'right' }); } else text(a, W / 2, yy, s, fill === C.accent ? C.on : WHITE, { w: 700, align: 'center', max: 930 }); return true; };
     if (newsT > 0 && news.length) { const e = news[0], q = BIKES[e.bike]; return b(C.accent, e.type === 'bike' ? `${t_('Nova moto')}: ${q.name}` : e.type === 'mascot' ? `${t_('Mascote')}: ${t_(q.mascot)}` : `${q.name} ${t_(LABEL[e.skin])}`); }
+    if (trackT > 0 && ctx.music?.name) return b(C.accent, `♪ ${ctx.music.name}`);
     if (qualityT > 0) return b(C.accent, `${t_('Gráficos')}: ${valueOf('quality')}`);
     if (ctx.police.active) { const d = Math.max(0, ctx.police.distance); const n = Math.round(clamp(ctx.police.stars || 0, 0, 5));
       if (!n) return b((clock * 4 % 1) < 0.5 ? PBLUE : DANGER, t_('Polícia'), d < 900 ? `${nf(d)} m` : ' ');
@@ -326,14 +358,15 @@ export function createDash(ctx) {
     hit(u, v) {
       const x = u * W, y = v * H;
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return null;
-      if (y < TAB_H) { const i = Math.floor(Math.max(0, x) / TAB_W); if (i > 3) return 'close'; if (i !== tab) { tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
+      if (y < TAB_H) { const i = Math.floor(Math.max(0, x) / TAB_W); if (i > 4) return 'close'; if (i !== tab) { tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
       if (tab === 3) { if (x < LIST_W) { look = bikes()[Math.min(5, Math.floor((y - TAB_H) / ROW_H))]?.id ?? look; acc = 1; } return 'menu'; }
+      if (tab === 4) return musicHit(x, y);
       return GROUPS[tab][1][(x < W / 2 ? 0 : 1) + (y < TAB_H + CELL_H ? 0 : 2)] ?? 'menu';
     },
     update(dt) {
       const st = ctx.state;
       clock += dt; msgT += st.phase === 'idle' ? dt : 0; stageT += dt; sweepT += dt; tabT += dt; tapT += dt; slowT += dt;
-      powerT += dt; if (newsT > 0) { if ((newsT -= dt) <= 0) { news.shift(); acc = 1; } } else if (news.length) newsT = 4.5;
+      powerT += dt; trackT = Math.max(0, trackT - dt); if (newsT > 0) { if ((newsT -= dt) <= 0) { news.shift(); acc = 1; } } else if (news.length) newsT = 4.5;
       if (downed && !ctx.police.active && st.phase === 'riding') { downed = false; lostT = 3.5; acc = 1; }
       lostT = Math.max(0, lostT - dt); qualityT = Math.max(0, qualityT - dt); near = Math.max(0, near - dt * 1.6); hintT = Math.max(0, hintT - dt);
       if (st.phase !== 'intro' || st.phaseT > 2.9) boot += dt; // logo plays as the curtain lifts

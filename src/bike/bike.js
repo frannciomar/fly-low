@@ -24,7 +24,7 @@ const LAYOUT = {
   yoke: [[0, -0.298, -0.452], [0, -0.284, -0.44]], yokeScale: [0.88, 1.0],
   hand: [[0.205, -0.312, -0.466], [0.30, -0.290, -0.44]], handScale: [0.88, 1.0],
   handRot: [[0.1, 0.40, 0.12], [0.06, 0.32, 0.10]], // tilt, sweep, droop
-  mirror: [[0.207, -0.098, -0.5], [0.45, -0.13, -0.52]], mirrorScale: [0.9, 1.15],
+  mirror: [[0.252, -0.094, -0.5], [0.57, -0.125, -0.52]], mirrorScale: [0.9, 1.15],
 };
 const mix = (k, p) => (Array.isArray(LAYOUT[k][0]) ? LAYOUT[k][0].map((a, i) => lerp(a, LAYOUT[k][1][i], p)) : lerp(LAYOUT[k][0], LAYOUT[k][1], p));
 

@@ -8,6 +8,7 @@ import { createWorkletEngine, createLoopEngine, createTrafficNode } from './engi
 import { createBakery } from './bakery.js';
 import { createTracker } from './tracker.js';
 import { createMixer } from './mixer.js';
+import { createMusic } from './music.js';
 import { SIREN } from './traffic-dsp.js';
 import { BIKES, BIKE_LIST } from './engine-dsp.js';
 import { MASCOT } from './sounds-power.js';
@@ -36,7 +37,7 @@ const KEYS = Object.keys(NONE);
 const SIRENS = { 'França': SIREN.hilo, 'Suíça': SIREN.hilo, 'Noruega': SIREN.hilo, 'Egito': SIREN.hilo, 'Japão': SIREN.japan };
 
 // Crash score: stem, start on state.phaseT (seconds, for a 5.2 s cinematic), volume.
-const SCORE = [['crashHit', 0, 1.3], ['crashMetal', 0.04, 0.8], ['crashCar', 0.12, 0.95], ['crashGlass', 1.2, 1.3], ['crashRise', 3.4, 1.05], ['visor', 5, 1.9]];
+const SCORE = [['crashHit', 0, 1.3], ['crashMetal', 0.04, 0.8], ['visor', 0.06, 1.9], ['crashCar', 0.12, 0.95], ['crashGlass', 1.2, 1.3]];
 const SCORE_K = CRASH.black / 5.2;
 // needed on every ride, in this order; anything else is rendered when a place or the weather first calls for it
 const FIRST = ['windLow', 'windBody', 'asphalt', 'shift', 'click', 'crashHit', 'windHiss', 'visor', 'seam', 'pink', 'rumble', 'gravel', 'crashMetal', 'crashCar', 'crashGlass', 'crashRise', 'under', 'slowIn', 'heart', 'slowOut', 'scrub', 'irOpen'];
@@ -148,6 +149,7 @@ export function create(ctx) {
 
   function buildGraph() {
     m = createMixer(ac, { mobile: !!ctx.quality?.mobile, impulse });
+    music.attach(ac, m);
     const loop = (name, dest, tc, keep) => new Layer(name, dest, tc, keep);
     const P = (p, v, tc) => new Param(p, v, tc);
     const lean = panner(m.airBus), wing = panner(m.world);
@@ -194,6 +196,8 @@ export function create(ctx) {
     engine.out.connect(m.engine);
     try { const t = createTrafficNode(ac, worklet); t.out.connect(m.traffic); cars = t; } catch (err) { console.warn('[audio] traffic voices unavailable:', err && err.message); }
   }
+
+  const music = createMusic(ctx);
 
   // Must run synchronously inside a real user gesture.
   function unlock() {
@@ -394,6 +398,7 @@ export function create(ctx) {
   function update(_, simDt, realDt) {
     clock += realDt;
     if (!g || ac.state !== 'running') return;
+    music.update();
     const st = ctx.state, w = ctx.weather, slow = st.slowmo || 0, riding = st.phase === 'riding', starting = st.phase === 'starting';
     const v = riding ? st.speed : 0, k = clamp(v / VMAX, 0, 1), k2 = k * k;
     tape = lerp(1, 0.44, slow);
@@ -462,7 +467,7 @@ export function create(ctx) {
     }
     if (dead) crashFrame(st.phaseT / SCORE_K);
     if (engine) engine.set(drive);
-    g.engineP.set(0.5 * (1 - 0.3 * settle) * (1 - 0.12 * k2) * (1 - 0.2 * slow - 0.42 * rest) * (1 + 0.9 * clamp(1 - r * 3, 0, 1))); // rests the ear on long flat-out stretches, lifts the idle
+    g.engineP.set(1.05 * (1 + 0.45 * k2) * (1 - 0.1 * settle) * (1 - 0.2 * slow - 0.42 * rest) * (1 + 0.9 * clamp(1 - r * 3, 0, 1))); // rests the ear on long flat-out stretches, lifts the idle
     g.engineLpP.set(lerp(15000, 9500, k) * (1 - 0.35 * mix.hush));
 
     // -- wind: helmet buffeting (fast) riding on storm squalls (slow) --
@@ -474,7 +479,8 @@ export function create(ctx) {
     squall += (squallTo - squall) * Math.min(1, simDt * (squallTo > squall ? 1.6 : 0.6)); // hits fast, lets go slowly
     const blow = storm * squall, tuck = ctx.tuck || 0; // behind the screen the hiss drops and the low roar grows
     const twist = Math.min(1, Math.abs(st.lean) * 1.3) * k; // leaning out of the bubble
-    const buffet = 1 + gust * (0.1 + 0.12 * k + 0.12 * blow), duck = 1 - 0.45 * slow - 0.25 * rest, calm = (0.05 + 0.1 * mix.howl) * outside;
+    const buffet = 1 + gust * (0.1 + 0.12 * k + 0.12 * blow), duck = (1 - 0.45 * slow - 0.25 * rest) * (1 - 0.55 * k2), // flat out the wind gives way to the engine
+      calm = (0.05 + 0.1 * mix.howl) * outside;
     g.windLow.set((calm + 1.05 * Math.pow(k, 1.7) * (1 + 0.2 * tuck + 0.25 * roof) + 0.75 * blow + 0.9 * hit) * buffet * duck, realDt); g.windLow.rate((0.8 + 0.5 * k) * tape);
     g.windBody.set((0.02 + 1.35 * k2 * (1 - 0.18 * tuck + 0.2 * twist) + 0.7 * blow + 0.1 * storm) * buffet * duck, realDt); g.windBody.rate((0.78 + 0.5 * k + 0.1 * blow) * tape);
     g.windHiss.set((0.42 * k2 * k * (1 - 0.35 * tuck + 0.35 * twist) + 0.05 * blow) * (1 - 0.3 * gust) * duck, realDt); g.windHiss.rate((0.85 + 0.25 * k) * tape);
@@ -534,9 +540,9 @@ export function create(ctx) {
     g.city.set(mix.city * (0.06 + 0.5 * open) * (1 - 0.35 * night) * (1 - 0.4 * rain), realDt); g.city.rate(airTape);
 
     // -- other vehicles, police, helicopters --
-    if (cars) { const msg = tracker.update(simDt, realDt, siren); msg[0] = tape; msg[1] = dead || st.phase === 'crash' ? 0 : 3.4 * chase; cars.set(msg); }
+    if (cars) { const msg = tracker.update(simDt, realDt, siren); msg[0] = tape; msg[1] = dead || st.phase === 'crash' ? 0 : 2 * chase; cars.set(msg); }
     const by = tracker.near.pass;
-    g.duckE.set(1 - 0.6 * by); g.duckA.set(1 - 0.55 * by); // room for whoever goes past
+    g.duckE.set(1 - 0.25 * by); g.duckA.set(1 - 0.55 * by); // room for whoever goes past
 
     // -- mascot: four wing beats a second beside the shoulder, clearer once it goes to work --
     const pw = ctx.power || st.power, flying = pw && pw.ready && riding ? 1 : 0;
@@ -547,7 +553,8 @@ export function create(ctx) {
 
     // -- space --
     m.space(roof > 0.05 ? 'irTunnel' : room, on ? (roof > 0.05 ? 1.4 * roof : ctx.quality?.mobile && room === 'irOpen' ? 0 : mix.wet * (1 + 0.7 * slow)) : 0, realDt); // unplugged with the engine off
-    g.sendE.set(roof > 0.05 ? 0.8 : 0.75 * (1 - 0.55 * k) + 0.3 * slow); g.sendR.set(roof > 0.05 ? 0.4 : 0.05); g.sendT.set(roof > 0.05 ? 0.8 : 0.5);
+    const vm = ctx.music.vol.motor / 8, va = ctx.music.vol.amb / 8; // the echoes follow the rider's volumes
+    g.sendE.set((roof > 0.05 ? 0.8 : 0.75 * (1 - 0.55 * k) + 0.3 * slow) * vm); g.sendR.set((roof > 0.05 ? 0.4 : 0.05) * va); g.sendT.set((roof > 0.05 ? 0.8 : 0.5) * va);
 
     // -- slow motion and the black screen --
     g.muffleP.set(19000 * Math.pow((700 + 2000 * rest) / 19000, slow));
