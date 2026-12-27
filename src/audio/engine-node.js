@@ -1,7 +1,7 @@
 // Two interchangeable engine voices with the same interface: { out, set(drive) }.
 // Worklet: runs EngineDSP live. Fallback (no AudioWorklet, e.g. plain http): the same DSP is baked
 // into loops at several revs and crossfaded.
-import { EngineDSP, ENGINE_PARAMS } from './engine-dsp.js';
+import { EngineDSP, ENGINE_PARAMS, BIKES, BIKE_LIST } from './engine-dsp.js';
 import { TrafficDSP } from './traffic-dsp.js';
 
 const WORKLET_URL = new URL('./engine-worklet.js', import.meta.url);
@@ -30,10 +30,10 @@ export function createTrafficNode(ac, worklet) {
   return { out: node, set: (m) => dsp.set(m) };
 }
 
-const BASE = [1250, 3200, 6200, 9200, 12800];
+const BASE = [0, 0.17, 0.4, 0.65, 0.93]; // of the rev range of each bike
 
-function bake(rpm, load, kind) {
-  const rate = 32000, d = new EngineDSP(rate, 5 + rpm);
+function bake(rpm, load, kind, bike) {
+  const rate = 32000, d = new EngineDSP(rate, 5 + rpm, bike);
   d.rpm = d.sRpm = rpm; d.load = d.sLoad = load; d.level = d.sLevel = 1;
   d.ignition = kind === 'crank' ? 0 : 1; d.starter = d.sStart = kind === 'crank' ? 1 : 0; d.crackle = kind === 'pops' ? 1 : 0;
   const cycle = 120 / rpm, n = Math.round(Math.round(0.9 / cycle) * cycle * rate), fade = 1600;
@@ -44,22 +44,31 @@ function bake(rpm, load, kind) {
   return { rate, ch: [l.subarray(0, n), r.subarray(0, n)] };
 }
 
-export async function createLoopEngine(ac, startLoop, pause) {
+export async function createLoopEngine(ac, startLoop, pause, first = 0) {
   const out = ac.createGain();
-  const voices = [];
-  const add = async (rpm, load, kind) => {
-    const g = ac.createGain(); g.gain.value = 0; g.connect(out);
-    const src = startLoop(bake(rpm, load, kind), g);
-    voices.push({ rpm, load, kind, g: g.gain, rate: src.playbackRate, lg: 0, lr: 1 });
-    await pause();
-  };
-  for (const b of BASE) { await add(b, 0, 'run'); await add(b, 1, 'run'); }
-  await add(260, 0, 'crank'); await add(7000, 0, 'pops');
+  let voices = [], base = [], fitted = -1, building = false;
+  async function build(bike) { // one bike at a time; the old one plays on until the new one is ready
+    building = true;
+    const P = BIKES[BIKE_LIST[bike]], list = [], revs = BASE.map((u) => Math.round(P.idle + (P.max - P.idle) * u));
+    const add = async (rpm, load, kind) => {
+      const g = ac.createGain(); g.gain.value = 0; g.connect(out);
+      const src = startLoop(bake(rpm, load, kind, bike), g);
+      list.push({ rpm, load, kind, node: g, src, g: g.gain, rate: src.playbackRate, lg: 0, lr: 1 });
+      await pause();
+    };
+    for (const b of revs) { await add(b, 0, 'run'); await add(b, 1, 'run'); }
+    await add(260, 0, 'crank'); await add(revs[2], 0, 'pops');
+    const old = voices, t = ac.currentTime;
+    for (const v of old) { v.g.setTargetAtTime(0, t, 0.03); v.src.stop(t + 0.3); v.src.onended = () => v.node.disconnect(); }
+    voices = list; base = revs; fitted = bike; building = false;
+  }
+  await build(first);
   let rpm = 1250, load = 0;
   return {
     out,
     set(e) {
-      const t = ac.currentTime;
+      const t = ac.currentTime, BASE = base;
+      if (e.bike !== fitted && !building) build(e.bike);
       rpm += (e.rpm - rpm) * 0.4; load += (e.load - load) * 0.4;
       let hi = 1; while (hi < BASE.length - 1 && rpm > BASE[hi]) hi++;
       const u = Math.min(1, Math.max(0, (rpm - BASE[hi - 1]) / (BASE[hi] - BASE[hi - 1])));

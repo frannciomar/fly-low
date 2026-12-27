@@ -28,12 +28,47 @@ const BEND = `uniform vec4 uHit; uniform vec4 uDmg; // local impact point, side 
     return q;
   }`;
 
-export function vehicleMaterial(tex, mobile, wreck = null) {
-  const uniforms = wreck || { uT: { value: 0 }, uNight: { value: 0 }, uMask: { value: tex.mask } };
+// arcade destruction (see havoc.js): vehicle broken into rigid pieces, cut, burnt, frozen or gripped
+const HAVOC_V = `attribute vec4 aChunk; attribute vec4 iFx; varying vec3 vLoc; varying vec4 vFx; varying vec3 vCam; varying vec3 vChunk;
+  vec3 hRot(vec3 p, vec3 a, float w) { float c = cos(w), s = sin(w); return p * c + cross(a, p) * s + a * dot(a, p) * (1.0 - c); }
+  vec3 hMove(vec3 p, float w) {
+    float k = iFx.x, t = iFx.y; t = k < 0.5 || abs(k - 3.0) < 0.5 ? 0.0 : k > 3.5 && k < 4.5 ? max(0.0, t - 0.24) : k > 1.5 && k < 2.5 ? max(0.0, t - 0.25) * 0.3 : t;
+    if (t <= 0.0) return p;
+    vec3 c = aChunk.xyz, h = fract(vec3(aChunk.w * 7.13, aChunk.w * 13.7, aChunk.w * 29.3) + iFx.z), ax = normalize(h - 0.5 + vec3(0.01, 0.02, 0.0));
+    vec3 q = hRot(p - w * c, ax, t * (3.0 + 11.0 * h.y)); if (w < 0.5) return q;
+    float pw = k < 1.5 ? 1.0 : k < 2.5 ? 0.4 : k < 4.5 ? 0.62 : 1.15;
+    vec3 o = c - vec3(0.0, 0.35, 0.0), v = vec3(o.x * 5.5 + sign(o.x) * 2.5, 2.0 + 6.0 * h.x + o.y * 2.2, o.z * 1.6) + (h - 0.5) * 6.0;
+    if (k < 1.5) v.z -= iFx.w * (9.0 + 16.0 * h.z); if (k > 4.5) v.y += 2.5 + 3.0 * h.z;
+    float run = (1.0 - exp(-1.6 * t)) / 1.6; vec3 m = c + v * pw * vec3(run, t, run); m.y -= 6.5 * t * t; q += m; q.y = max(q.y, 0.03 + 0.05 * h.x); return q;
+  }`;
+const HAVOC_F = `varying vec3 vLoc; varying vec4 vFx; varying vec3 vCam; varying vec3 vChunk; vec3 hGlow;
+  float hH(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
+  float hN(vec3 p) { vec3 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(mix(hH(i), hH(i + vec3(1,0,0)), f.x), mix(hH(i + vec3(0,1,0)), hH(i + vec3(1,1,0)), f.x), f.y), mix(mix(hH(i + vec3(0,0,1)), hH(i + vec3(1,0,1)), f.x), mix(hH(i + vec3(0,1,1)), hH(i + vec3(1,1,1)), f.x), f.y), f.z); }
+  void hSurf(inout vec3 c, inout float r, inout float m, inout float paint, float glass) {
+    float k = vFx.x, t = vFx.y; hGlow = vec3(0.0); bool back = !gl_FrontFacing;
+    c = mix(c, vec3(0.012, 0.014, 0.016), glass); // lights out, cabins empty
+    if (back) { c = vec3(0.05, 0.052, 0.056) + 0.05 * hN(vLoc * 9.0); r = 0.55; m = 0.5; paint = 0.0; }
+    if (k < 0.5) { // cut: a leaning plane through the middle; behind it the section of the body, hot along the edge
+      vec3 n = normalize(vec3(1.0, (vFx.z - 0.5) * 0.7, 0.0)); vec3 o = vec3(0.0, 0.7, 0.0); float d = dot(vLoc - o, n) * vFx.w; if (d < 0.0) discard;
+      float heat = exp(-t * 1.5); hGlow = vec3(5.0, 0.75, 0.28) * exp(-d * 26.0) * heat;
+      if (back) { vec3 e = vLoc - vCam; float den = dot(e, n); vec3 p = vCam + e * (dot(o - vCam, n) / (abs(den) < 1e-4 ? 1e-4 : den)); float rim = length(p - vLoc);
+        float rib = step(0.8, fract(p.z * 1.7)) + step(0.86, fract(p.y * 4.0)), cab = smoothstep(0.55, 0.62, p.y); c = mix(vec3(0.2, 0.205, 0.215), vec3(0.055, 0.05, 0.048), cab) * (1.0 - 0.45 * min(1.0, rib)) * (0.75 + 0.5 * hN(p * 14.0)); r = 0.42; m = 0.65;
+        hGlow = (vec3(5.0, 0.8, 0.3) * exp(-rim * 9.0) + vec3(0.7, 0.05, 0.02) * (0.25 + 0.75 * hN(p * 6.0))) * heat; }
+    } else if (k < 1.5) { float f = exp(-t * 9.0); hGlow = vec3(0.55, 0.8, 0.3) * f * step(0.5, fract(length(vLoc) * 2.0 - t * 14.0)); }
+    else if (k < 2.5) { // burnt from inside out
+      float n = 0.65 * hN(vLoc * 3.4 + vFx.z * 9.0) + 0.35 * hN(vLoc * 12.0), b = t * 1.05 - 0.08, e = n - b; if (e < 0.0) discard;
+      float ch = smoothstep(0.42, 0.1, e); c = mix(c, vec3(0.012), ch); r = mix(r, 0.95, ch); m *= 1.0 - ch; paint *= 1.0 - ch; hGlow = vec3(1.2, 2.2, 7.0) * smoothstep(0.045, 0.0, e) + vec3(3.4, 0.7, 0.08) * smoothstep(0.13, 0.04, e) * 0.5 + vec3(1.6, 2.2, 4.0) * exp(-t * 16.0);
+    } else if (k < 3.5) { float f = smoothstep(1.3, 0.5, t), w = smoothstep(0.75, 1.0, sin(vLoc.y * 16.0 + vLoc.z * 5.0 - t * 38.0)); hGlow = vec3(0.16, 0.26, 1.7) * f * (0.12 + w); }
+    else if (k < 4.5) { float g = smoothstep(0.0, 0.2, t + 0.12 * (hN(vLoc * 4.0) - 0.5)), n = hN(vLoc * 9.0), v = smoothstep(0.06, 0.0, abs(hN(vLoc * 3.1 + 7.0) - 0.5)); vec3 ice = mix(vec3(0.3, 0.56, 0.7), vec3(0.86, 0.95, 1.0), clamp(n * 0.8 + v * 0.6, 0.0, 1.0)); c = mix(c, ice, g * 0.93); r = mix(r, 0.12 + 0.35 * n, g); m *= 1.0 - g; paint = mix(paint, 1.0, g); hGlow = vec3(0.13, 0.27, 0.34) * g * (1.0 + 2.0 * v); }
+    else { float n = hN(vLoc * 5.0 + vFx.z * 5.0), ch = smoothstep(0.0, 0.12, t) * smoothstep(0.75, 0.3, n); c = mix(c, vec3(0.014), min(1.0, ch + 0.45)); r = mix(r, 0.95, 0.8); m *= 0.3; paint *= 0.3; hGlow = vec3(4.6, 1.0, 0.12) * (smoothstep(0.08, 0.0, abs(n - 0.5)) + (back ? 0.8 : 0.0)) * exp(-t * 2.3) + vec3(4.0, 2.2, 0.8) * exp(-t * 13.0); }
+  }`;
+
+export function vehicleMaterial(tex, mobile, wreck = null, havoc = null) {
+  const uniforms = wreck || havoc || { uT: { value: 0 }, uNight: { value: 0 }, uMask: { value: tex.mask } };
   const m = mobile
     ? new THREE.MeshStandardMaterial({ map: tex.map, envMapIntensity: 1.15 })
     : new THREE.MeshPhysicalMaterial({ map: tex.map, clearcoat: 1, clearcoatRoughness: 0.04, envMapIntensity: 1.1 });
-  const W = !!wreck;
+  const W = !!wreck, V = !!havoc; if (V) m.side = THREE.DoubleSide;
   m.onBeforeCompile = (sh) => {
     Object.assign(sh.uniforms, uniforms);
     sh.vertexShader = sh.vertexShader
@@ -41,7 +76,7 @@ export function vehicleMaterial(tex, mobile, wreck = null) {
         attribute vec3 aCol; attribute vec4 aMat; attribute vec4 aWheel;
         attribute vec4 iPaint; attribute vec4 iState; attribute vec4 iBody; // spin, brake, lights, indicator (+-1; 0.3 = police strobes on) | steer, pitch, roll, blur + 2 * seed
         uniform float uT; uniform float uNight; ${VARY}
-        ${W ? BEND + 'varying vec3 vLoc;' : ''}
+        ${W ? BEND + 'varying vec3 vLoc;' : V ? HAVOC_V : ''}
         vec3 rx(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(p.x, c * p.y + s * p.z, -s * p.y + c * p.z); }
         vec3 ry(vec3 p, float a) { float c = cos(a), s = sin(a); return vec3(c * p.x + s * p.z, p.y, -s * p.x + c * p.z); }
         vec3 fl_pose(vec3 p, float w) { // w = 1 point, 0 direction
@@ -56,13 +91,13 @@ export function vehicleMaterial(tex, mobile, wreck = null) {
         }`)
       .replace('#include <beginnormal_vertex>', `#include <beginnormal_vertex>
         ${W ? `vLoc = position; { vec3 t1 = normalize(abs(normal.y) < 0.9 ? cross(normal, vec3(0.0, 1.0, 0.0)) : cross(normal, vec3(1.0, 0.0, 0.0))), t2 = cross(normal, t1); vec3 a = dBend(position); objectNormal = normalize(cross(dBend(position + t1 * 0.03) - a, dBend(position + t2 * 0.03) - a)); if (dot(objectNormal, normal) < 0.0) objectNormal = -objectNormal; }` : ''}
-        objectNormal = fl_pose(objectNormal, 0.0);`)
+        objectNormal = fl_pose(objectNormal, 0.0);${V ? ' objectNormal = hMove(objectNormal, 0.0);' : ''}`)
       .replace('#include <uv_vertex>', `#include <uv_vertex>
         if (aMat.w > 9.5 && aMat.w < 10.5) vMapUv.x += ${((wr[2] - wr[0] + 6 / 2048) / 2).toFixed(6)} * step(0.5, mod(iBody.w, 2.0));
         if (aMat.w > 10.5 && aMat.w < 11.5) vMapUv.y = ${pr[1].toFixed(6)} + ${((pr[3] - pr[1]) / PLATES).toFixed(6)} * ((vMapUv.y - ${pr[1].toFixed(6)}) / ${(pr[3] - pr[1]).toFixed(6)} * 0.94 + 0.03 + floor(iBody.w * 0.5));`)
       .replace('#include <begin_vertex>', `#include <begin_vertex>
         ${W ? 'if (aWheel.z < 0.5) transformed = dBend(transformed);' : ''}
-        transformed = fl_pose(transformed, 1.0);
+        transformed = fl_pose(transformed, 1.0);${V ? ' vLoc = transformed; vFx = iFx; vChunk = aChunk.xyz; vCam = transpose(mat3(instanceMatrix)) * (cameraPosition - instanceMatrix[3].xyz); transformed = hMove(transformed, 1.0);' : ''}
         vVis = iPaint.a; vPbr = vec4(aMat.xyz, 0.0); vCol = aCol; vPaint = mix(vec3(1.0), iPaint.rgb, aMat.z);
         float code = aMat.w, on = iState.z, front = step(position.z, 0.0);
         float blink = step(0.5, fract(uT * 1.5)), ind = blink * step(0.5, position.x > 0.0 ? iState.w : -iState.w);
@@ -84,7 +119,7 @@ export function vehicleMaterial(tex, mobile, wreck = null) {
           else vEmi = vec3(1.0, 0.36, 0.05) * on * 1.4;
         }`);
     sh.fragmentShader = sh.fragmentShader
-      .replace('#include <common>', `#include <common>\nuniform sampler2D uMask; ${VARY} vec4 flMask; ${W ? 'varying vec3 vLoc; uniform vec4 uHit; uniform vec4 uDmg; uniform float uCrack; ' + CRACK : ''}`)
+      .replace('#include <common>', `#include <common>\nuniform sampler2D uMask; ${VARY} vec4 flMask; ${W ? 'varying vec3 vLoc; uniform vec4 uHit; uniform vec4 uDmg; uniform float uCrack; ' + CRACK : V ? HAVOC_F : ''}`)
       // screen-door dissolve for cars that come and go
       .replace('#include <clipping_planes_fragment>', '#include <clipping_planes_fragment>\nif (vVis < 0.995 && vVis <= fract(52.9829189 * fract(dot(gl_FragCoord.xy, vec2(0.06711056, 0.00583715))))) discard;')
       .replace('#include <color_fragment>', `#include <color_fragment>
@@ -92,6 +127,7 @@ export function vehicleMaterial(tex, mobile, wreck = null) {
         float skin = step(0.5, vPbr.w), fGloss = max(0.0, flMask.r * 2.0 - 1.0), fMatt = max(0.0, 1.0 - flMask.r * 2.0), body = step(vPbr.w, 1.5), fPaint = (1.0 - fGloss - fMatt) * body;
         diffuseColor.rgb *= vCol * mix(vPaint, mix(vPaint, vec3(1.0), max(1.0 - body, smoothstep(0.45, 1.0, fGloss))), skin);
         float flPaint = mix(vPbr.z, fPaint, skin), flRough = mix(vPbr.x, vPbr.x * fPaint + 0.07 * fGloss + 0.72 * fMatt, skin), flMetal = mix(vPbr.y, vPbr.y * fPaint + 0.62 * fGloss, skin);
+        ${V ? 'hSurf(diffuseColor.rgb, flRough, flMetal, flPaint, fGloss * skin);' : ''}
         ${W ? 'flCrack(diffuseColor.rgb, flRough, flMetal, flPaint, fGloss * skin);' : ''}`)
       .replace('#include <roughnessmap_fragment>', 'float roughnessFactor = flRough;')
       .replace('#include <metalnessmap_fragment>', 'float metalnessFactor = flMetal;')
@@ -102,13 +138,13 @@ export function vehicleMaterial(tex, mobile, wreck = null) {
           vec3 e = nose ? vec3(1.0, 0.95, 0.87) * (vLamp.x * lo + vLamp.y * hi) : vec3(1.0, 0.018, 0.012) * mix(vLamp.x * lo, vLamp.y, hi);
           e += (vLamp.w > 1.5 ? vec3(1.0, 0.76, 0.46) : vec3(1.0, 0.3, 0.01)) * vLamp.z * flMask.b;
           totalEmissiveRadiance += e * dead;
-        } else totalEmissiveRadiance += vEmi * flTex${W ? ' * flDead()' : ''};`)
+        } else totalEmissiveRadiance += vEmi * flTex${W ? ' * flDead()' : ''};${V ? '\ntotalEmissiveRadiance = totalEmissiveRadiance * 0.0 + hGlow;' : ''}`)
       .replace('#include <lights_physical_fragment>', `#include <lights_physical_fragment>
         #ifdef USE_CLEARCOAT
           material.clearcoat *= flPaint;
         #endif`);
   };
-  m.customProgramCacheKey = () => 'flylow-vehicle3-' + (mobile ? 'm' : 'd') + (W ? 'w' : '');
+  m.customProgramCacheKey = () => 'flylow-vehicle3-' + (mobile ? 'm' : 'd') + (W ? 'w' : V ? 'h' : '');
   return { material: m, uniforms };
 }
 const CRACK = `

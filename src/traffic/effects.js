@@ -6,8 +6,8 @@ const out = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n
 
 function quad(capacity, attrs) {
   const g = new THREE.InstancedBufferGeometry();
-  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, 1, 0]), 3));
-  g.setIndex([0, 1, 2, 0, 2, 3]);
+  g.setAttribute('position', new THREE.BufferAttribute(new Float32Array([-1, -1, 0, 1, -1, 0, 1, 0, 0, -1, 0, 0, 1, 1, 0, -1, 1, 0]), 3));
+  g.setIndex([0, 1, 2, 0, 2, 3, 3, 2, 4, 3, 4, 5]);
   const a = {};
   for (const [n, k] of Object.entries(attrs)) { a[n] = new THREE.InstancedBufferAttribute(new Float32Array(capacity * k), k).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a[n]); }
   g.instanceCount = 0; g.boundingSphere = DUMMY;
@@ -28,7 +28,7 @@ export function createEffects(scene, mobile) {
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uFog: fog },
     vertexShader: `attribute vec4 iPos; attribute vec3 iCol; varying vec2 vP; varying vec3 vC; uniform float uFog;
       void main() { vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0); float d = length(mv.xyz); vC = iCol * exp(-d * uFog); vP = position.xy;
-        mv.xyz *= 1.0 - min(0.4, 0.5 / max(d, 1.0)); mv.xy += position.xy * iPos.w; gl_Position = projectionMatrix * mv; }`,
+        mv.xyz *= 1.0 - min(0.4, 0.5 / max(d, 1.0)); mv.xy += position.xy * iPos.w * vec2(1.0, position.y < 0.0 ? mix(1.0, 0.3, smoothstep(1.3, 3.5, iPos.w)) : 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec2 vP; varying vec3 vC; void main() { float r = length(vP); if (r > 1.0) discard; float k = 1.0 - r;
       float a = k * k * k * 0.55 + smoothstep(0.24, 0.0, r) * 1.6; gl_FragColor = vec4(vC * a, 1.0);${out}}`,
   }), 20);
@@ -74,7 +74,7 @@ export function createEffects(scene, mobile) {
   const smoke = mk(K.g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { uFog: fog, uDay: day },
     vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vP; varying vec4 vC;
-      void main() { vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0); vC = iCol; vP = position.xy; mv.xy += position.xy * iPos.w; gl_Position = projectionMatrix * mv; }`,
+      void main() { vec4 mv = viewMatrix * vec4(iPos.xyz, 1.0); vC = iCol; vC.w *= smoothstep(1.0 + iPos.w * 0.5, 5.0 + iPos.w * 1.6, -mv.z); vP = position.xy; mv.xy += position.xy * iPos.w * vec2(1.0, position.y < 0.0 ? mix(1.0, 0.25, smoothstep(0.8, 2.5, iPos.w)) : 1.0); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec2 vP; varying vec4 vC; uniform float uDay;
       void main() { float r = length(vP); if (r > 1.0) discard; float n = sin(vP.x * 6.0 + vC.w * 40.0) * sin(vP.y * 7.0 - vC.w * 23.0) * 0.16;
       float a = smoothstep(1.0, 0.15, r + n) * vC.w; gl_FragColor = vec4(vC.rgb * uDay * (0.8 + 0.25 * vP.y), a);${out}}`,

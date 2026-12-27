@@ -42,16 +42,16 @@ export function createDebris(scene, ctx, fx) {
       if (p.t >= p.life) continue; p.t += dt;
       p.vh -= G * dt; p.s += p.vs * dt; p.lat += p.vl * dt; p.h += p.vh * dt; p.a += p.w * dt;
       if (p.h < 0.03) { p.h = 0.03; if (p.vh < -1) { p.vh *= -0.35; p.w *= 0.6; } else { p.vh = 0; p.w *= Math.exp(-8 * dt); } const f = Math.exp(-2.2 * dt); p.vs *= f; p.vl *= f; }
-      const e = Math.min(1, (p.life - p.t) * 3) * p.size; _p.set(road.x(p.s) + p.lat, road.y(p.s) + p.h, -(p.s - state.s)); _q.setFromAxisAngle(p.ax, p.a); _s.set(e, e, e); _m.compose(_p, _q, _s); mesh.setMatrixAt(n, _m); mesh.setColorAt(n++, _c.setRGB(p.r, p.g, p.b));
+      const e = Math.max(0.03, Math.min(1, (p.life - p.t) * 3)) * p.size; _p.set(road.x(p.s) + p.lat, road.y(p.s) + p.h, -(p.s - state.s)); _q.setFromAxisAngle(p.ax, p.a); _s.set(e, e, e); _m.compose(_p, _q, _s); mesh.setMatrixAt(n, _m); mesh.setColorAt(n++, _c.setRGB(p.r, p.g, p.b));
     }
     for (const p of Q) {
       if (p.t >= p.life) continue; p.t += dt; p.vh -= G * dt; p.s += p.vs * dt; p.lat += p.vl * dt; p.h += p.vh * dt; if (p.h < 0.03) { p.h = 0.03; p.vh = Math.abs(p.vh) * 0.4; }
-      const k = (1 - p.t / p.life) ** 0.6, x = road.x(p.s) + p.lat, y = road.y(p.s) + p.h, z = -(p.s - state.s);
+      const k = Math.max(0, 1 - p.t / p.life) ** 0.6, x = road.x(p.s) + p.lat, y = road.y(p.s) + p.h, z = -(p.s - state.s);
       for (let j = 0; j < 2; j++) { const u = j * 0.012; fx.glow(x - p.vl * u, y - p.vh * u, z + (p.vs - state.speed) * u, p.size * (1 + Math.abs(z) * 0.05) * (1 - j * 0.35), 7 * k * p.r, 3.4 * k * p.r, 0.9 * k); }
     }
     for (const p of D) {
       if (p.t >= p.life) continue; p.t += dt; const f = Math.exp(-1.4 * dt); p.vs *= f; p.vl *= f; p.s += p.vs * dt; p.lat += p.vl * dt; p.h += p.vh * dt;
-      const u = p.t / p.life; fx.puff(road.x(p.s) + p.lat, road.y(p.s) + p.h, -(p.s - state.s), p.size * (0.5 + 2.2 * Math.sqrt(u)), p.r, p.r, p.r * 1.02, p.a * Math.min(1, p.t * 9) * (1 - u) ** 1.4);
+      const u = Math.min(1, p.t / p.life); fx.puff(road.x(p.s) + p.lat, road.y(p.s) + p.h, -(p.s - state.s), p.size * (0.5 + 2.2 * Math.sqrt(u)), p.r, p.r, p.r * 1.02, p.a * Math.min(1, p.t * 9) * (1 - u) ** 1.4);
     }
     mesh.count = n; mesh.visible = n > 0; if (n) { mesh.instanceMatrix.needsUpdate = true; mesh.instanceColor.needsUpdate = true; }
   }

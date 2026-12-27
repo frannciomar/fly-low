@@ -9,7 +9,7 @@ class EngineProcessor extends AudioWorkletProcessor {
   process(_, outputs, params) {
     const out = outputs[0], d = this.dsp;
     d.rpm = params.rpm[0]; d.load = params.load[0]; d.ignition = params.ignition[0]; d.crackle = params.crackle[0];
-    d.starter = params.starter[0]; d.limiter = params.limiter[0]; d.brake = params.brake[0]; d.tape = params.tape[0]; d.level = params.level[0];
+    d.starter = params.starter[0]; d.limiter = params.limiter[0]; d.brake = params.brake[0]; d.tape = params.tape[0]; d.level = params.level[0]; d.bike = params.bike[0] | 0;
     // fully silent: leave the zero-filled output alone and save the battery
     if (d.level === 0 && d.sLevel < 1e-4) return true;
     d.render(out[0], out[1], out[0].length);

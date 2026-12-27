@@ -293,19 +293,21 @@ const policeSide = (p) => {
 export const taxi = (lod) => car({ ...SEDAN, wheel: 1, zs: DZ, alts: LIV('taxi', taxiSide), extra: (b, S, G) => {
   const y = G.top(0.12) - 0.005; b.box(-0.2, 0.2, y, y + 0.03, 0.04, 0.2, M.trim); b.box(-0.3, 0.3, y + 0.03, y + 0.18, 0.05, 0.19, mapped(M.white, { axis: 'x', region: regions.sign, a0: -0.3, a1: 0.3, y0: y + 0.03, y1: y + 0.18 }, 7), 0.02);
 } }, lod);
-export const police = (lod) => car({ ...SEDAN, wheel: 3, zs: DZ, alts: LIV('police', policeSide), capMat: { ...mat('#123a9c', 0.3, 0.12), l: 9 }, bar: [0.42, 1.55, 0.22], plateF: 0,
+// low, wide and quick: a sports coupe in service colours, slim strobes instead of a tall bar
+const PZ = [-0.72, 0.62], PLIV = [['policeR', 1], ['policeL', -1]].map(([name, side]) => ({ name, side, z0: PZ[0], z1: PZ[1], region: regions[name], over: (p) => {
+  p.fill('side', [[PZ[0] - 0.2, 0.47], [PZ[1] + 0.2, 0.52], [PZ[1] + 0.2, 0.77], [PZ[0] - 0.2, 0.7]], { c: ['#123a9c', '#0a2468'], k: 0.9 });
+  for (let j = 0; j < 2; j++) for (let i = 0; i < 30; i++) p.fill('side', rect(-0.9 + i * 0.066, 0.3 + j * 0.055, -0.9 + (i + 1) * 0.066, 0.355 + j * 0.055), { c: (i + j) % 2 ? '#0a2468' : '#d8c21a', k: 0.9 });
+  p.text('side', [-0.05, 0.62], 'POLICE', 0.16, { c: '#ffffff', k: 0.8 }, '900', 1.25);
+} }));
+export const police = (lod) => car({ ...COUPE, W: 1.94, flare: 0.055, tw: 0.29, wheel: 4, zs: PZ, alts: PLIV, capMat: { ...mat('#123a9c', 0.3, 0.12), l: 9 }, bar: [0.36, 1.31, 0.32], house: { ...COUPE.house },
   extra: (b, S, G, l) => {
-    const y = G.top(0.22, 0.4) + 0.015, z = 0.22;
-    for (const s of [-1, 1]) b.box(s * 0.4, s * 0.46, y - 0.03, y + 0.03, z - 0.06, z + 0.06, M.trim);
-    b.box(-0.64, 0.64, y + 0.02, y + 0.05, z - 0.15, z + 0.15, M.trim, 0.012);
-    for (const s of [-1, 1]) { b.box(s * 0.12, s * 0.63, y + 0.05, y + 0.135, z - 0.14, z + 0.14, s < 0 ? M.red : M.blue, 0.03); if (l < 1) for (const x of [0.24, 0.37, 0.5]) b.box(s * x - 0.004, s * x + 0.004, y + 0.05, y + 0.137, z - 0.143, z + 0.143, M.gloss); }
-    b.box(-0.12, 0.12, y + 0.05, y + 0.125, z - 0.13, z + 0.13, M.gloss, 0.02);
-    // push bar
-    const f = -2.46; for (const s of [-1, 1]) b.sweep([[s * 0.26, 0.24, f + 0.05], [s * 0.26, 0.42, f - 0.03], [s * 0.26, 0.6, f - 0.015], [s * 0.25, 0.68, f + 0.06]], [0.024, 0.026, 0.026, 0.02], M.trim, 8, 2);
-    b.sweep([[-0.62, 0.36, f + 0.16], [-0.45, 0.36, f], [0, 0.36, f - 0.035], [0.45, 0.36, f], [0.62, 0.36, f + 0.16]], [0.02, 0.022, 0.022, 0.022, 0.02], M.trim, 8, 3); b.tube([-0.3, 0.56, f - 0.02], [0.3, 0.56, f - 0.02], 0.022, 0.022, M.trim, 8);
-    b.box(-0.2, -0.06, 0.45, 0.5, f - 0.05, f - 0.02, M.red, 0.008); b.box(0.06, 0.2, 0.45, 0.5, f - 0.05, f - 0.02, M.blue, 0.008);
-    b.tube([0.4, S.top(2.02, 0.4), 2.02], [0.42, 1.62, 2.2], 0.008, 0.004, M.trim, 5);
-    b.blob([-0.86, S.y1(-0.95) + 0.1, -0.78], [0.055, 0.055, 0.07], M.trim, 10, 8, 0.9); b.blob([-0.86, S.y1(-0.95) + 0.1, -0.85], [0.047, 0.047, 0.012], M.chrome, 10, 6, 1);
+    const z = 0.32, y = G.top(z, 0) + 0.012;
+    b.box(-0.52, 0.52, y, y + 0.022, z - 0.09, z + 0.09, M.trim, 0.008);
+    for (const s of [-1, 1]) { b.box(s * 0.06, s * 0.51, y + 0.022, y + 0.07, z - 0.08, z + 0.08, s < 0 ? M.red : M.blue, 0.018); if (l < 1) for (const x of [0.2, 0.36]) b.box(s * x - 0.003, s * x + 0.003, y + 0.022, y + 0.072, z - 0.083, z + 0.083, M.gloss); }
+    // splitter, grille strobes, rear wing on two blades
+    b.box(-0.62, 0.62, 0.105, 0.125, -2.2, -1.9, M.gloss, 0.008); b.box(-0.24, -0.1, 0.36, 0.4, -2.295, -2.26, M.red, 0.006); b.box(0.1, 0.24, 0.36, 0.4, -2.295, -2.26, M.blue, 0.006);
+    b.sweep([[-0.86, 1.02, 2.07], [-0.5, 1.045, 2.1], [0, 1.055, 2.11], [0.5, 1.045, 2.1], [0.86, 1.02, 2.07]], [[0.13, 0.014], [0.14, 0.017], [0.145, 0.018], [0.14, 0.017], [0.13, 0.014]], M.gloss, 8, 2);
+    for (const s of [-1, 1]) { b.box(s * 0.52, s * 0.535, 0.84, 1.035, 2.02, 2.14, M.trim); b.box(s * 0.85, s * 0.865, 0.98, 1.06, 1.94, 2.22, M.gloss); }
   } }, lod);
 
 // ---- panel van --------------------------------------------------------------------------------------

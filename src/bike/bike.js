@@ -11,7 +11,10 @@ import { createGauges, LCD_W, LCD_H } from './gauges.js';
 import { createWreck, breakRules } from './wreck.js';
 import { createVisor } from './visor.js';
 import { createKeychain } from './keychain.js';
-import { themeOf, applySlots } from './themes.js';
+import { themeOf, applySlots, slotted } from './themes.js';
+import { D, setDesign } from './designs.js';
+import { createVolts } from './volts.js';
+import { BIKES } from '../core/garage.js';
 
 // Layout keys: portrait phone (0) -> 16:9 desktop (1). Camera space, metres.
 const LAYOUT = {
@@ -26,20 +29,26 @@ const mix = (k, p) => (Array.isArray(LAYOUT[k][0]) ? LAYOUT[k][0].map((a, i) => 
 
 const classicUp = (p) => lerp(0.036, 0.050, p), CLASSIC_SCALE = 0.91;
 
-function decalTexture() {
-  const c = document.createElement('canvas'); c.width = 512; c.height = 96;
+const decalMat0 = (map) => new THREE.MeshStandardMaterial({ map, color: 0xf2f2ee, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+function decalTexture(name) {
+  const c = document.createElement('canvas'); c.width = 512; c.height = 96; const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; writeDecal(t, name); return t;
+}
+function writeDecal(t, name) {
+  const c = t.image;
   const g = c.getContext('2d'); g.clearRect(0, 0, 512, 96);
   g.font = 'italic 900 88px -apple-system, "Helvetica Neue", Roboto, Arial, sans-serif'; g.textAlign = 'center'; g.textBaseline = 'middle'; g.fillStyle = '#fff';
-  g.fillText(GAME_NAME, 256, 52, 490);
-  const t = new THREE.CanvasTexture(c); t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = 8; return t;
+  g.fillText(name, 256, 52, 490); t.needsUpdate = true;
 }
 
 export function create(ctx) {
   const { events, camera, scene, rig } = ctx;
   const mats = createMaterials();
   mats.edge = new THREE.MeshStandardMaterial({ color: 0xcfe4f2, roughness: 0.12, metalness: 0.1, transparent: true, opacity: 0.30, depthWrite: false, envMapIntensity: 1.6 });
+  mats.volt = slotted(new THREE.MeshStandardMaterial({ color: 0x0a0c10, roughness: 0.3, metalness: 0, vertexColors: true, emissive: 0xffffff, emissiveIntensity: 1 })); // lit strips of the electric machine
+  setDesign(ctx.state.options?.tema);
+  const nameTex = decalTexture(' '), nameMat = decalMat0(nameTex);
   const glassMat = glassMaterial(), gu = glassMat.userData.u;
-  const decalMat = new THREE.MeshStandardMaterial({ map: decalTexture(), color: 0xf2f2ee, transparent: true, roughness: 0.4, depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2, side: THREE.DoubleSide });
+  const decalMat = decalMat0(decalTexture(GAME_NAME));
   const dash = createDash(ctx);
   const tftMat = new THREE.MeshStandardMaterial({ color: 0x050607, roughness: 0.62, metalness: 0, emissive: 0xffffff, emissiveMap: dash.texture, emissiveIntensity: 1, toneMapped: false, envMapIntensity: 0.25 });
 
@@ -56,11 +65,11 @@ export function create(ctx) {
   const visor = createVisor(ctx, camera);
   const gauges = createGauges(ctx, mats, tftMat), digital = new THREE.Group(); digital.name = 'digital'; dash.dialFace = gauges.face;
   const keychain = createKeychain(ctx, mats);
-  const reflective = [...keychain.materials, ...Object.values(mats).filter((m) => m.isMaterial), glassMat, tftMat, decalMat, ...gauges.materials]; reflective.forEach((m) => { m.userData.env = m.envMapIntensity; m.envMap = scene.environment; });
+  const reflective = [...keychain.materials, ...Object.values(mats).filter((m) => m.isMaterial), glassMat, tftMat, decalMat, nameMat, ...gauges.materials]; reflective.forEach((m) => { m.userData.env = m.envMapIntensity; m.envMap = scene.environment; });
   const classic = () => ctx.state.options?.painel === 'classico';
 
   const root = new THREE.Group(); root.name = 'cockpit'; camera.add(root);
-  const mirrors = createMirrors(ctx, mats);
+  const mirrors = createMirrors(ctx, mats), volts = createVolts();
   const wreck = createWreck(ctx, mats, camera);
   const glow = new THREE.PointLight(0xbfdcff, 0, 0.9, 2);
 
@@ -89,10 +98,10 @@ export function create(ctx) {
     if (parts) { parts.tft = c ? gauges.tft : parts.tftDigital; parts.lcd = c ? [LCD_W, LCD_H] : [TFT_W, TFT_H]; }
   }
   function applyTheme() {
-    const t = themeOf(ctx.state); applySlots(t); keychain.setTheme(ctx.state.options?.tema); gauges.setTheme(); mats.chrome.roughness = t.bezel[1];
-    decalMat.color.set(t.decal); glow.color.set(t.glow); glassMat.color.set(t.tint);
+    const t = themeOf(ctx.state); applySlots(t); keychain.setTheme(t.id, t.glow); gauges.setTheme(); mats.chrome.roughness = t.bezel[1];
+    decalMat.color.set(0xf0eee8); nameMat.color.set(t.decal); writeDecal(nameTex, (BIKES[t.id]?.name || '').toUpperCase()); mats.volt.emissive.set(t.glow);  glow.color.set(t.glow); glassMat.color.set(t.tint);
   }
-  events.on('option', (e) => { if (e.key === 'painel') { applyPanel(); pop = 1; } if (e.key === 'tema') applyTheme(); });
+  events.on('option', (e) => { if (e.key === 'painel') { applyPanel(); pop = 1; } if (e.key === 'pintura') applyTheme(); if (e.key === 'tema') { if (setDesign(e.value)) { dirty = true; settle = Math.max(settle, 0.12); } applyTheme(); pop = 1; } });
 
   function build(p) {
     setDetail(lowMesh ? 0.55 : 1); dirty = false;
@@ -114,7 +123,7 @@ export function create(ctx) {
       const d = new THREE.Mesh(g, mat); d.renderOrder = 3; decals.push(d); chassis.add(d);
     };
     cb.root = null;
-    buildTank(cb, (g) => addDecal(g));
+    buildTank(cb, (g) => addDecal(g, null, nameMat));
     const dp = mix('dash', p), dm = mat4({ p: dp, r: [-0.33, 0, 0], s: mix('dashScale', p) });
     for (const pod of [digital, gauges.pod]) { dm.decompose(pod.position, pod.quaternion, pod.scale); chassis.add(pod); }
     gauges.pod.position.y += classicUp(p); gauges.pod.scale.multiplyScalar(CLASSIC_SCALE); // the tall dial stands clear of the bars
@@ -122,6 +131,7 @@ export function create(ctx) {
     buildNacelle(nb, (g) => { addDecal(g); digital.add(decals[decals.length - 1]); });
     const podMeshes = nb.build(digital, mats), dialMeshes = gauges.buildBody(mats);
 
+    mirrors.fit();
     const mp = mix('mirror', p), ms = mix('mirrorScale', p);
     mirrors.heads.forEach((h) => {
       const sd = h.userData.sd;
@@ -194,6 +204,7 @@ export function create(ctx) {
     bakeAO(root, podMeshes); bakeAO(root, dialMeshes);
 
     parts = { arms, chassis, steer, twist, fR, fL, levers, tft, tftDigital: tft, glass, axis: V(0, Math.sin(-YR), Math.cos(YR)), yokeM };
+    chassis.add(volts.group); volts.group.visible = false;
     parts.edge = chassisMeshes.find((m) => m.name === 'edge');
     wreck.fit(root, parts, bodyX, mirrors, gauges, digital);
     camera.traverse((o) => { o.layers.set(1); if (o.isMesh) o.frustumCulled = false; }); camera.layers.enable(0);
@@ -325,6 +336,8 @@ export function create(ctx) {
     const pale = themeOf(st).pale; tftMat.emissiveIntensity = pale ? lerp(0.82, 0.34, ctx.night) : lerp(0.95, 0.62, ctx.night);
     if (hurt > 1.2) tftMat.emissiveIntensity *= hurt > 3.1 ? 0 : Math.sin(hurt * 61) * Math.sin(hurt * 17) > 0.1 * (3.1 - hurt) ? 0.12 : 1.1; // the display dies
     boost += ((engine && st.throttle ? 0.35 + 2.0 * st.rpm : engine ? -0.35 : 0) - boost) * rate(st.throttle ? 5 : 9, simDt); ctx.boost = boost;
+    ctx.kw = engine ? (ctx.kw || 0) + ((st.throttle ? 45 + 235 * Math.pow(k, 0.8) : -40 * Math.min(1, k * 3)) - (ctx.kw || 0)) * rate(6, simDt) : 0; ctx.battery = 92 + 6 * Math.cos(st.odometer / 7000); // the charge never runs out
+    { const pw = ctx.power?.active && engine ? 1 : 0; mats.volt.emissiveIntensity = (engine ? 0.55 + 0.9 * k : 0.25) * lerp(1, 0.6, ctx.night) + pw * (2.2 + 1.4 * Math.sin(w * 47) * Math.sin(w * 31)); volts.update(D.electric && pw, simDt); }
     gauges.update(dt, simDt);
     const span = classic() ? gauges.visible : 1; dash.texture.repeat.y = span; dash.texture.offset.y = 1 - span;
 
@@ -343,7 +356,7 @@ export function create(ctx) {
   ctx.state.dashHit = (cx, cy) => {
     const st = ctx.state; if (!parts || !(st.phase === 'idle' ? dash.ready() : st.slowOn)) return null;
     const c = classic();
-    if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && p.x > (c ? -0.34 : -0.21) && p.x < (c ? 0.30 : 0.21) && p.y > -0.29 && p.y < 0.21 ? 'panel' : null; }
+    if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && Math.abs(p.x) < (c ? 0.34 : 0.21) && p.y > -0.29 && p.y < 0.21 ? 'panel' : null; }
     const p = pick(parts.tft, cx, cy); if (!p) return null;
     return dash.hit(p.x / parts.lcd[0] + 0.5, (0.5 - p.y / parts.lcd[1]) * (c ? gauges.visible : 1)) ?? (Math.abs(p.x) < parts.lcd[0] / 2 && p.y < 0 ? 'menu' : null);
   };

@@ -5,9 +5,15 @@ Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma vo
 **Jogar (BETA):** https://frannciomar.github.io/fly-low/
 
 - Celular: toque para ligar, segure para acelerar, arraste para pilotar (sem assistência).
-- Toque duplo rápido: liga e desliga a câmera lenta. Toque no painel: abre o menu (clima, estação, hora, trânsito, polícia, idioma PT/EN/ES, painel, tema e gráficos). No menu, toque ou deslize para a esquerda avança a opção; deslizar para a direita volta.
+- Toque duplo rápido: liga e desliga a câmera lenta. Toque no painel: abre o menu (clima, estação, hora, trânsito, modo, polícia, idioma PT/EN/ES, moto, pintura, painel, gráficos e garagem). No menu, toque ou deslize para a esquerda avança a opção; deslizar para a direita volta.
 - A jornada começa em uma reta larga de 15 km e segue por avenidas largas com curvas longas.
 - PC: Espaço / W / ↑ aceleram, A / D ou ← / → pilotam, S ou ↓ câmera lenta, Q qualidade gráfica.
+
+## Modo Arcade (padrão; o modo Normal fica no menu)
+
+A 400 km/h o mascote da moto, um pássaro biônico, abre caminho destruindo veículos e polícia, à frente e de lado. O mascote é liberado com 10 km na moto.
+
+Seis superesportivas, cada uma com três pinturas: Kaze (grou, lâmina), Arara (arara, grito supersônico), Fulmine, elétrica (falcão, raio), Liberty (águia, garra magnética), Fjord (corvo, gelo) e Buran (coruja, mísseis). Os objetivos para liberar motos e pinturas ficam na aba Garagem do painel. A polícia tem nível de 1 a 5 estrelas e monta barricadas.
 
 Todo o visual e o som são gerados em código (Three.js e WebAudio).
 

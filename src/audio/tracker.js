@@ -56,6 +56,9 @@ export function createTracker(ctx) {
     // a chase the meshes do not show: keep at least the siren
     if (police?.active && !cops && !meshes.some((e) => isCop(e.kind)) && Math.abs(police.distance) < 420) take(police, KIND.police, 0.5, 0, police.distance, realDt, simDt);
 
+    // two sirens are a chase, five are noise: only the nearest pair sounds
+    let s1 = null, s2 = null;
+    for (const s of slots) if (s.seen && isCop(s.kind) && !s.down) { if (!s1 || Math.abs(s.z) < Math.abs(s1.z)) { s2 = s1; s1 = s; } else if (!s2 || Math.abs(s.z) < Math.abs(s2.z)) s2 = s; }
     const msg = EMPTY.slice();
     near.pass = 0;
     for (let i = 0; i < SLOTS; i++) {
@@ -72,7 +75,7 @@ export function createTracker(ctx) {
       }
       const o = 2 + i * STRIDE;
       msg[o] = s.kind; msg[o + 1] = s.x; msg[o + 2] = s.y; msg[o + 3] = s.z; msg[o + 4] = s.vz; msg[o + 5] = s.vs; msg[o + 6] = Math.min(75, Math.abs(own));
-      msg[o + 7] = s.horn > 0 ? 1 : 0; msg[o + 8] = isCop(s.kind) && police?.active && !s.down ? siren : SIREN.off;
+      msg[o + 7] = s.horn > 0 ? 1 : 0; msg[o + 8] = (s === s1 || s === s2) && police?.active ? siren : SIREN.off;
     }
     return msg;
   }

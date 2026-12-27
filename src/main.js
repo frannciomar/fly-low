@@ -22,7 +22,7 @@ const events = createEvents();
 const game = createGame(canvas, events);
 const ctx = {
   THREE, renderer, scene, camera, rig, road, route, events,
-  state: game.state, crash: game.crash,
+  state: game.state, crash: game.crash, power: game.state.power,
   weather: { cloud: 0, rain: 0, snow: 0, fog: 0, aurora: 0, wetness: 0 },
   sunDir: new THREE.Vector3(0, 1, 0), night: 0,
   police: { active: false, distance: 999, heli: 0 },
@@ -35,7 +35,7 @@ credit();
 
 // Each module is independent: a failure in one must not black out the game.
 const modules = [];
-const names = ['sky/atmosphere', 'world/world', 'traffic/traffic', 'bike/bike', 'audio/audio'];
+const names = ['sky/atmosphere', 'world/world', 'traffic/traffic', 'power/power', 'bike/bike', 'audio/audio'];
 for (const n of names) {
   try {
     const m = await import(`./${n}.js`);

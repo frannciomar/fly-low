@@ -3,7 +3,8 @@
 import * as THREE from 'three';
 import { GAME_NAME, AUTHOR, MAX_LIVES, STAGES, CHECKPOINT_ENABLED } from '../config.js';
 import { OPTIONS, QUALITIES } from '../core/game.js';
-import { themeOf } from './themes.js';
+import { themeOf, themeFor } from './themes.js';
+import { BIKES } from '../core/garage.js';
 import { tr } from '../core/i18n.js';
 
 const W = 1024, H = 640, SH = 427, F = '-apple-system, "SF Pro Display", "Helvetica Neue", Roboto, Arial, sans-serif';
@@ -11,9 +12,9 @@ const DANGER = '#d3122a', PBLUE = '#1448c8', WHITE = '#ffffff', M = 44; // M = s
 const S = { label: 42, body: 52, value: 64, title: 84 }; // type scale of the menus
 
 // ---- menu content ----
-const GROUPS = [['Mundo', ['clima', 'estacao', 'hora', 'temperatura']], ['Pista', ['transito', 'policia', 'idioma']], ['Moto', ['painel', 'tema', 'quality']]];
-const NAME = { clima: 'Clima', estacao: 'Estação', hora: 'Hora', temperatura: 'Temperatura', transito: 'Trânsito', policia: 'Polícia', painel: 'Painel', tema: 'Tema', quality: 'Gráficos', idioma: 'Idioma' };
-const LABEL = { auto: 'Auto', limpo: 'Limpo', nublado: 'Nublado', chuva: 'Chuva', tempestade: 'Tempestade', neblina: 'Neblina', neve: 'Neve', primavera: 'Primavera', verao: 'Verão', outono: 'Outono', inverno: 'Inverno', amanhecer: 'Amanhecer', dia: 'Dia', entardecer: 'Entardecer', noite: 'Noite', normal: 'Normal', nenhum: 'Nenhum', leve: 'Leve', pesado: 'Pesado', desligada: 'Desligada', perseguicao: 'Perseguição', baixa: 'Baixa', media: 'Média', alta: 'Alta', digital: 'Digital', classico: 'Clássico', samurai: 'Samurai', carbono: 'Carbono', heritage: 'Heritage', sakura: 'Sakura', aurora: 'Aurora', perola: 'Pérola', pt: 'PT', en: 'EN', es: 'ES' };
+const GROUPS = [['Mundo', ['clima', 'estacao', 'hora', 'temperatura']], ['Pista', ['modo', 'transito', 'policia', 'idioma']], ['Moto', ['tema', 'pintura', 'painel', 'quality']], ['Garagem', []]];
+const NAME = { clima: 'Clima', estacao: 'Estação', hora: 'Hora', temperatura: 'Temperatura', transito: 'Trânsito', policia: 'Polícia', painel: 'Painel', tema: 'Moto', pintura: 'Pintura', modo: 'Modo', quality: 'Gráficos', idioma: 'Idioma' };
+const LABEL = { auto: 'Auto', limpo: 'Limpo', nublado: 'Nublado', chuva: 'Chuva', tempestade: 'Tempestade', neblina: 'Neblina', neve: 'Neve', primavera: 'Primavera', verao: 'Verão', outono: 'Outono', inverno: 'Inverno', amanhecer: 'Amanhecer', dia: 'Dia', entardecer: 'Entardecer', noite: 'Noite', normal: 'Normal', nenhum: 'Nenhum', leve: 'Leve', pesado: 'Pesado', desligada: 'Desligada', perseguicao: 'Perseguição', baixa: 'Baixa', media: 'Média', alta: 'Alta', digital: 'Digital', classico: 'Clássico', arcade: 'Arcade', seria: 'Séria', colorida: 'Colorida', feminina: 'Feminina', ...Object.fromEntries(Object.entries(BIKES).map(([k, b]) => [k, b.name])), pt: 'PT', en: 'EN', es: 'ES' };
 // line icons on a 24 grid, one stroke weight
 const ICON = {
   idioma: 'M12 3.500a8.500 8.500 0 1 0 0 17 8.500 8.500 0 0 0 0-17zM3.500 12h17M12 3.500c-5 4.5-5 12.500 0 17M12 3.500c5 4.500 5 12.500 0 17',
@@ -24,10 +25,12 @@ const ICON = {
   transito: 'M4 16.5v-4l2-5.5h12l2 5.5v4zM4 12.5h16M6.5 16.5V19M17.5 16.5V19',
   policia: 'M12 3l7.5 2.8v5.4c0 4.8-3.1 8-7.5 9.8-4.4-1.8-7.5-5-7.5-9.8V5.8z',
   painel: 'M4.5 17.5a8.5 8.5 0 1 1 15 0M12 14l4-5',
-  tema: 'M12 3.5c3.8 4.3 6 7.3 6 10.3a6 6 0 0 1-12 0c0-3 2.2-6 6-10.3zM12 16.8a3 3 0 0 0 3-3',
+  tema: 'M5.5 13a3.500 3.500 0 1 0 .01 0zM18.500 13a3.500 3.500 0 1 0 .01 0zM5.500 16.500l4-6h5.500l3.500 6M15 10.500l-1.500-4h2.500M9.500 10.500l-3-1.500',
+  pintura: 'M12 3.5c3.8 4.3 6 7.3 6 10.3a6 6 0 0 1-12 0c0-3 2.2-6 6-10.3zM12 16.8a3 3 0 0 0 3-3',
+  modo: 'M13.500 3l-8 10.500h5.500l-1.500 7.500 9-11h-5.500z',
   quality: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4',
 };
-const TAB_H = 136, TAB_W = 292, CELL_H = (H - TAB_H) / 2; // the close control takes what the three tabs leave
+const TAB_H = 136, TAB_W = 226, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
 const HINT_KEY = 'flylow.slowhint.v1', LAST_KEY = 'flylow.last.v1';
 const TEMP = { serra: [6, 13], coast_rio: [24, 32], desert_atacama: [18, 31], coast_california: [15, 23], metro_ny: [9, 13], fjord_norway: [-6, -1], alps_snow: [-9, -3], paris: [10, 16], egypt: [27, 37], himalaya: [-4, 5], japan: [11, 19], brasil: [21, 28] };
 
@@ -50,7 +53,7 @@ export function createDash(ctx) {
   const store = (k, v) => { try { localStorage.setItem(k, v); } catch { /* private mode */ } };
   let last = +read(LAST_KEY) || 0, hinted = !!read(HINT_KEY);
   let acc = 1, clock = 0, boot = 0, crash = null, msgT = 0, stageId = -1, stageT = 99, shownSpeed = 0, near = 0, sweepT = 9, qualityT = 0, step = 1 / 18, hintT = 0;
-  let T = null, C = null, tab = 0, tabFrom = 0, tabT = 9, tapKey = null, tapT = 9, tapDir = 1, slide = 0, slowT = 9, dialFace = null;
+  let T = null, C = null, tab = 0, tabFrom = 0, tabT = 9, tapKey = null, tapT = 9, tapDir = 1, slide = 0, slowT = 9, dialFace = null, look = ctx.state.options?.tema;
   const strip = () => ctx.state.options?.painel === 'classico';
 
   function setTheme() {
@@ -60,7 +63,7 @@ export function createDash(ctx) {
   setTheme();
   const tapped = (key) => { tapKey = key; tapT = 0; acc = 1; };
   ctx.events.on('option', (e) => {
-    tapDir = e?.dir ?? 1; tapped(e?.key); if (e?.key === 'tema') setTheme();
+    tapDir = e?.dir ?? 1; tapped(e?.key); if (e?.key === 'tema' || e?.key === 'pintura') { look = e.key === 'tema' ? e.value : look; setTheme(); }
   });
   ctx.events.on('slowmo', (on) => { acc = 1; tapT = 9; slowT = on ? 0 : 9; if (on) { hintT = 0; hinted = true; store(HINT_KEY, '1'); } });
   ctx.events.on('crash', (e) => {
@@ -73,6 +76,10 @@ export function createDash(ctx) {
   ctx.events.on('nearMiss', () => { near = 1; });
   let downed = false, lostT = 0; // a police vehicle crashed out; told once the chase is over
   ctx.events.on('policeDown', () => { downed = true; });
+  ctx.events.on('destroyed', (e) => { if (e?.police) downed = true; });
+  const news = []; let newsT = 0, powerT = 9; // things just unlocked, told one at a time
+  ctx.events.on('unlock', (e) => { if (e && BIKES[e.bike]) { news.push(e); acc = 1; } });
+  ctx.events.on('powerOn', () => { powerT = 0; acc = 1; });
   ctx.events.on('respawn', () => { downed = false; lostT = 0; });
 
   // ---- drawing helpers ----
@@ -125,12 +132,14 @@ export function createDash(ctx) {
   const cycle = (n, sec) => Math.floor(clock / sec) % n;
   const alarm = () => (T.pale ? DANGER : '#ff5a4a');
   const valueOf = (key) => { const v = key === 'quality' ? ctx.state.quality : ctx.state.options?.[key]; return typeof v === 'number' ? `${v}°` : t_(LABEL[v] ?? 'Auto'); };
+  const bikes = () => ctx.state.garage?.bikes || [];
+  const openAt = (key, i) => (key === 'tema' ? bikes()[i]?.unlocked ?? true : key === 'pintura' ? bikes().find((b) => b.id === ctx.state.options.tema)?.skins[i]?.unlocked ?? true : true);
   const listOf = (key) => (key === 'quality' ? QUALITIES : OPTIONS[key]);
   const indexOf = (key) => listOf(key).indexOf(key === 'quality' ? ctx.state.quality : ctx.state.options[key]);
   // position in the list of choices: tells at a glance that a tap moves to the next one
   const pips = (key, x, y, align) => {
     const n = listOf(key).length, on = indexOf(key), d = 24, w = (n - 1) * d + 12; let q = align === 'center' ? x - w / 2 : x;
-    for (let i = 0; i < n; i++, q += d) { g.beginPath(); g.arc(q + 6, y, i === on ? 7 : 4.5, 0, 7); g.fillStyle = i === on ? C.accent : C.dim; alpha(i === on ? 1 : 0.55, () => g.fill()); }
+    for (let i = 0; i < n; i++, q += d) { if (!openAt(key, i)) { g.lineWidth = 2; g.strokeStyle = C.dim; alpha(0.6, () => { g.beginPath(); g.arc(q + 6, y, 4, 0, 7); g.stroke(); }); continue; } g.beginPath(); g.arc(q + 6, y, i === on ? 7 : 4.5, 0, 7); g.fillStyle = i === on ? C.accent : C.dim; alpha(i === on ? 1 : 0.55, () => g.fill()); }
   };
   const value = (key, x, y, size, max, align = 'left') => { // the new value slides in
     const k = tapKey === key ? ease(tapT / 0.22) : 1;
@@ -139,25 +148,30 @@ export function createDash(ctx) {
   const feedback = (key, x, y, w, h) => { if (tapKey === key && tapT < 0.45) alpha(0.30 * (1 - tapT / 0.45), () => box(x, y, w, h, 26, C.accent)); };
 
   // ---- menu blocks ----
-  function preview(x, y, w, h) { // the chosen panel, in the chosen theme
-    const bx = x + 40, by = y + 22, bw = w - 80, bh = h - 44;
-    if (strip() && dialFace) {
-      const d = bh * 1.02, cx = x + w / 2, cy = y + h / 2; g.save(); g.beginPath(); g.arc(cx, cy, d / 2, 0, 7); g.clip(); g.drawImage(dialFace, cx - d / 2, cy - d / 2, d, d); g.restore();
-      g.lineWidth = 7; g.strokeStyle = css(T.bezel[0]); g.beginPath(); g.arc(cx, cy, d / 2, 0, 7); g.stroke();
-      const a = (210 - 240 * clamp(shownSpeed / 450)) * Math.PI / 180; g.strokeStyle = css(T.needle); g.lineCap = 'round'; g.beginPath(); g.moveTo(cx, cy); g.lineTo(cx + Math.cos(a) * d * 0.42, cy - Math.sin(a) * d * 0.42); g.stroke();
-      g.fillStyle = css(T.needle); g.beginPath(); g.arc(cx, cy, 9, 0, 7); g.fill();
-    } else {
-      g.save(); g.beginPath(); g.roundRect(bx, by, bw, bh, 18); g.clip(); g.drawImage(back, bx, by, bw, bh); g.restore();
-      g.lineWidth = 4; g.strokeStyle = C.line; g.beginPath(); g.roundRect(bx, by, bw, bh, 18); g.stroke();
-      revs(bx + 24, by + 46, bw - 48, 26, 0.7, 14);
-      text(String(Math.round(shownSpeed)), bx + bw * 0.60, by + bh - 24, 96, C.ink, { w: 800, italic: true, align: 'right' }); text('km/h', bx + bw * 0.65, by + bh - 24, 34, C.dim, { w: 600 });
-    }
-  }
-  function trip(x, y, w) { // where the journey is: the free cell of the road tab
-    const r = ctx.route.at(ctx.state.s), s = ctx.state.s % ctx.route.total, L = x + M, R = w - 2 * M + 6, n = STAGES.length, d = R / n;
-    text(t_(r.stage.country), L, y + 80, S.label, C.dim, { w: 500, max: R }); text(t_(r.stage.name), L, y + 140, S.body, C.ink, { w: 700, max: R });
-    for (let i = 0; i < n; i++) { const k = clamp((s - ctx.route.starts[i]) / (STAGES[i].km * 1000)); box(L + i * d, y + 168, d - 6, 14, 7, C.line); if (k > 0) box(L + i * d, y + 168, Math.max(12, (d - 6) * k), 14, 7, k < 1 ? C.accent : C.dim); }
-    text(`${nf(s / 1000)} / ${nf(ctx.route.total / 1000)} km`, L, y + 226, 36, C.dim, { w: 600 });
+  const padlock = (x, y, s, color) => { g.strokeStyle = color; g.lineWidth = s * 0.11; g.beginPath(); g.arc(x, y - s * 0.12, s * 0.22, Math.PI, 0); g.stroke(); box(x - s * 0.34, y - s * 0.12, s * 0.68, s * 0.52, s * 0.1, color); };
+  const swatch = (id, skin, x, y, r) => { const c = themeFor(id, skin).colors; c.forEach((h, i) => { g.fillStyle = css(h); g.beginPath(); g.moveTo(x, y); g.arc(x, y, r, -Math.PI / 2 + i * Math.PI * 2 / 3, -Math.PI / 2 + (i + 1) * Math.PI * 2 / 3); g.fill(); }); g.lineWidth = 3; g.strokeStyle = C.dim; g.beginPath(); g.arc(x, y, r, 0, 7); g.stroke(); };
+  const bar = (goal, x, y, w, ty) => { const k = clamp(goal.have / goal.need); box(x, y, w, 10, 5, C.line); if (k > 0) box(x, y, Math.max(10, w * k), 10, 5, C.accent); text(`${nf(goal.have)}/${nf(goal.need)}`, x + w, ty, 36, C.ink, { w: 700, align: 'right' }); };
+  function garageTab(dx) { // the six machines on the left, everything about one of them on the right
+    const list = bikes(), b = list.find((q) => q.id === look) || list[0]; if (!b) return;
+    list.forEach((q, i) => {
+      const y = TAB_H + i * ROW_H, on = q === b; if (on) alpha(0.20, () => box(12, y + 4, LIST_W - 18, ROW_H - 8, 16, C.accent));
+      if (q.unlocked) swatch(q.id, q.id === ctx.state.options.tema ? ctx.state.options.pintura : 'seria', 52, y + ROW_H / 2, 21); else padlock(52, y + ROW_H / 2, 46, C.dim);
+      text(q.name, 88, y + ROW_H / 2 + 17, 48, q.unlocked ? C.ink : C.dim, { w: on ? 800 : 600, max: LIST_W - 106 });
+    });
+    rule(LIST_W, TAB_H + 14, 3, H - TAB_H - 28);
+    const x = LIST_W + 36 + dx, w = W - LIST_W - 68; let y = TAB_H + 70;
+    text(b.name, x, y, 70, C.ink, { w: 800, italic: true }); text(t_(b.country), x + w, y, 40, C.dim, { w: 600, align: 'right' });
+    if (b.unlocked || !b.goal) text(`${nf(b.km, 1)} km`, x, y + 44, 34, C.dim, { w: 600 }); else { text(t_(b.goal.text), x, y + 46, 38, C.accent, { w: 700, max: w - 140 }); bar(b.goal, x, y + 62, w, y + 46); }
+    y = TAB_H + 158;
+    const row = (open, goal, mark, name) => {
+      rule(x, y, w, 2); mark(x + 28, y + 57);
+      text(name, x + 70, y + (open ? 72 : 42), open ? 46 : 38, open ? C.ink : C.dim, { w: 700, max: w - (open ? 130 : 210) });
+      if (open) { g.strokeStyle = C.accent; g.lineWidth = 8; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(x + w - 40, y + 56); g.lineTo(x + w - 26, y + 70); g.lineTo(x + w - 2, y + 40); g.stroke(); }
+      else if (goal) { text(t_(goal.text), x + 70, y + 78, 32, C.ink, { w: 500, max: w - 70 }); bar(goal, x + 70, y + 92, w - 70, y + 42); }
+      y += 115;
+    };
+    row(b.mascotOpen, b.mascotGoal, (a, c) => { g.strokeStyle = b.mascotOpen ? C.accent : C.dim; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(a - 28, c - 14); g.quadraticCurveTo(a - 12, c - 20, a, c + 4); g.quadraticCurveTo(a + 12, c - 20, a + 28, c - 14); g.moveTo(a, c + 4); g.lineTo(a, c + 16); g.stroke(); }, `${t_(b.mascot)} · ${t_(b.powerName)}`);
+    for (const s of b.skins.slice(1)) row(b.unlocked && s.unlocked, s.goal, (a, c) => swatch(b.id, s.id, a, c, 25), t_(LABEL[s.id]));
   }
   function cells(list, dx) { // 2 x 2 grid
     list.forEach((key, i) => {
@@ -170,15 +184,15 @@ export function createDash(ctx) {
   }
   function menuScreen() {
     const tw = TAB_W, k = ease(tabT / 0.24), at = tabFrom + (tab - tabFrom) * k;
-    GROUPS.forEach(([name], i) => text(t_(name), tw * (i + 0.5), 84, 58, i === tab ? C.ink : C.dim, { w: i === tab ? 700 : 500, align: 'center' }));
-    g.strokeStyle = C.ink; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); for (const d of [-1, 1]) { g.moveTo(950 - 20, 64 - 20 * d); g.lineTo(950 + 20, 64 + 20 * d); } g.stroke(); // close
-    rule(0, TAB_H - 3, W, 3); box(tw * at + 62, TAB_H - 9, tw - 124, 9, 4, C.accent);
+    GROUPS.forEach(([name], i) => text(t_(name), tw * (i + 0.5), 82, 50, i === tab ? C.ink : C.dim, { w: i === tab ? 700 : 500, align: 'center', max: tw - 22 }));
+    g.strokeStyle = C.ink; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); for (const d of [-1, 1]) { g.moveTo(964 - 20, 64 - 20 * d); g.lineTo(964 + 20, 64 + 20 * d); } g.stroke(); // close
+    rule(0, TAB_H - 3, W, 3); box(tw * at + 40, TAB_H - 9, tw - 80, 9, 4, C.accent);
     const list = GROUPS[tab][1], dx = (tab >= tabFrom ? 1 : -1) * (1 - k) * 90;
+    if (tab === 3) { alpha(k, () => garageTab(dx)); return; }
     rule(W / 2 - 1.5, TAB_H + 34, 3, (list.length > 2 ? 2 : 1) * CELL_H - 68); rule(M, TAB_H + CELL_H - 1.5, W - 2 * M, 3);
     alpha(k, () => {
       cells(list, dx);
-      if (tab === 2) preview(W / 2 + dx, TAB_H + CELL_H, W / 2, CELL_H);
-      if (tab === 1) trip(W / 2 + dx, TAB_H + CELL_H, W / 2);
+      if (tab === 2 && bikes().filter((b) => b.unlocked).length < 2) text(t_('Veja a Garagem'), 162 + 150 + dx, TAB_H + 210, 32, C.accent, { w: 700, max: 190 }); // only one machine so far: where the others are
     });
   }
 
@@ -226,6 +240,11 @@ export function createDash(ctx) {
 
   function revs(x, y, w, h, rpm, N, hot = false) { // y = base line; each theme has its own rev counter
     const st = C.rev;
+    if (st === 'watts') { // power flow: fills to the right under load, to the left of the zero mark while it charges
+      const z = x + w * 0.16, k = clamp((ctx.kw || 0) / 300), rg = clamp(-(ctx.kw || 0) / 50); const up = sweepT < 1.0 ? Math.max(k, rpm) : k;
+      box(x, y - h * 0.72, w * 0.16 - 6, h * 0.72, 8, C.line); box(z + 6, y - h * 0.72, w * 0.84 - 6, h * 0.72, 8, C.line);
+      if (rg > 0.02) box(z - (w * 0.16) * rg, y - h * 0.72, w * 0.16 * rg - 6, h * 0.72, 8, '#22b45a'); if (up > 0.02) box(z + 6, y - h * 0.72, Math.max(10, (w * 0.84 - 6) * up), h * 0.72, 8, up > 0.88 ? DANGER : C.accent); return;
+    }
     if (st === 'brush') { // one ink stroke that grows
       const shape = (k) => { g.beginPath(); g.moveTo(x, y); g.quadraticCurveTo(x + w * 0.5 * k, y - h * 0.35 * k, x + w * k, y - h * (0.18 + 0.82 * k * k)); g.lineTo(x + w * k - h * 0.10, y); g.closePath(); };
       shape(1); g.fillStyle = C.line; g.fill(); if (rpm > 0.02) { shape(Math.min(1, rpm)); g.fillStyle = hot ? WHITE : C.accent; g.fill(); } return;
@@ -234,17 +253,25 @@ export function createDash(ctx) {
       const k = i / (N - 1), cw = w / N, X = x + i * cw, on = k <= rpm + 0.001, hh = h * (0.45 + 0.55 * k * Math.sqrt(k)); g.fillStyle = on ? (hot || k > 0.86 ? DANGER : st === 'petals' || st === 'glow' ? C.accent : C.ink) : C.line;
       if (st === 'petals') { g.beginPath(); g.ellipse(X + cw / 2, y - h * 0.42, cw * 0.30, h * (0.22 + 0.24 * k), 0.35, 0, 7); g.fill(); }
       else if (st === 'glow') { g.beginPath(); g.roundRect(X + cw * 0.2, y - hh, cw * 0.6, hh, cw * 0.3); if (on) alpha(0.55 + 0.45 * k, () => g.fill()); else g.fill(); }
+      else if (st === 'blocks') { g.fillRect(X + cw * 0.10, y - h * 0.80, cw * 0.80, h * 0.80); }
       else if (st === 'ticks') { const t = i % 5 ? 0.55 : 1; g.fillRect(X + cw * 0.34, y - h * t, cw * (i % 5 ? 0.26 : 0.38), h * t); }
       else { g.beginPath(); g.moveTo(X + cw * 0.18, y - hh); g.lineTo(X + cw * 0.95, y - hh); g.lineTo(X + cw * 0.77, y); g.lineTo(X, y); g.fill(); }
     }
   }
 
-  // one message band at a time: graphics > police > hint > arrival
+  const starAt = (x, y, r, on) => { g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i & 1 ? r * 0.42 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.closePath(); if (on) { g.fillStyle = '#ffd21e'; g.fill(); } else { g.lineWidth = 4; g.strokeStyle = 'rgba(255,255,255,0.65)'; g.stroke(); } };
+  const battery = (x, y, w, h, flash) => { const k = clamp((ctx.battery || 90) / 100); g.lineWidth = h * 0.05; g.strokeStyle = C.ink; g.beginPath(); g.roundRect(x, y, w, h, h * 0.12); g.stroke(); box(x + w * 0.32, y - h * 0.09, w * 0.36, h * 0.07, 4, C.ink); const i = h * 0.08, f = (h - 2 * i) * k; box(x + i, y + h - i - f, w - 2 * i, f, 10, flash ? DANGER : C.accent); text(`${Math.round(k * 100)}`, x + w / 2, y + h * 0.63, h * 0.40, C.on, { w: 800, align: 'center', max: w - 2 * i }); };
+  // one message band at a time: unlocked > graphics > police > hint > arrival
   function band(r, y, h) {
     const s = h * 0.70, yy = y + h * 0.75;
     const b = (fill, a, c) => { box(24, y, W - 48, h, 20, fill); if (c) { text(a, 56, yy, s, WHITE, { w: 800 }); text(c, W - 56, yy, s, WHITE, { w: 700, align: 'right' }); } else text(a, W / 2, yy, s, fill === C.accent ? C.on : WHITE, { w: 700, align: 'center', max: 930 }); return true; };
+    if (newsT > 0 && news.length) { const e = news[0], q = BIKES[e.bike]; return b(C.accent, e.type === 'bike' ? `${t_('Nova moto')}: ${q.name}` : e.type === 'mascot' ? `${t_('Mascote')}: ${t_(q.mascot)}` : `${q.name} ${t_(LABEL[e.skin])}`); }
     if (qualityT > 0) return b(C.accent, `${t_('Gráficos')}: ${valueOf('quality')}`);
-    if (ctx.police.active) { const d = Math.max(0, ctx.police.distance); return b((clock * 4 % 1) < 0.5 ? PBLUE : DANGER, t_('Polícia'), d < 900 ? `${nf(d)} m` : ' '); }
+    if (ctx.police.active) { const d = Math.max(0, ctx.police.distance); const n = Math.round(clamp(ctx.police.stars || 0, 0, 5));
+      if (!n) return b((clock * 4 % 1) < 0.5 ? PBLUE : DANGER, t_('Polícia'), d < 900 ? `${nf(d)} m` : ' ');
+      box(24, y, W - 48, h, 20, (clock * 4 % 1) < 0.5 ? PBLUE : DANGER); for (let i = 0; i < 5; i++) starAt(98 + i * 104, y + h * 0.53, h * 0.40, i < n);
+      if (d < 900) text(`${nf(d)} m`, W - 56, yy, s, WHITE, { w: 700, align: 'right', max: 320 }); return true; }
+    if (powerT < 2.2 && ctx.power?.active) return b(C.accent, t_(BIKES[ctx.power.bike]?.powerName || ''));
     if (lostT > 0) return b(C.accent, t_('Polícia despistada'));
     if (st0().slowOn && slowT < 6) return b(C.accent, t_('Toque no painel: opções'));
     if (hintT > 0) return b(C.accent, t_('Toque 2x = câmera lenta'));
@@ -252,10 +279,10 @@ export function createDash(ctx) {
     return false;
   }
   function rideScreen(r) {
-    const st = ctx.state, gear = st.phase === 'starting' ? 'N' : String(st.gear), sp = String(Math.round(shownSpeed)), sc = near > 0.02 ? C.accent : C.ink, flash = st.rpm > 0.93 && (clock * 12 % 1) < 0.5;
+    const st = ctx.state, electric = T.id === 'italia', gear = st.phase === 'starting' ? 'N' : String(st.gear), sp = String(Math.round(shownSpeed)), sc = near > 0.02 ? C.accent : C.ink, flash = st.rpm > 0.93 && (clock * 12 % 1) < 0.5;
     if (strip()) { // the needles tell the speed; this repeats it in figures
       digits(sp, 540, 224, 250, sc); text('km/h', 566, 224, 84, C.dim, { w: 600 });
-      box(W - M - 178, 36, 178, 196, 26, flash ? DANGER : C.ink); text(gear, W - M - 89, 194, 172, flash ? WHITE : C.bg, { w: 800, align: 'center' });
+      if (electric) battery(W - M - 160, 48, 142, 184); else { box(W - M - 178, 36, 178, 196, 26, flash ? DANGER : C.ink); text(gear, W - M - 89, 194, 172, flash ? WHITE : C.bg, { w: 800, align: 'center' }); }
       if (band(r, 268, 132)) return;
       rule(M, 262, W - 2 * M, 3); const k = km(st.odometer); text(k, M, 380, 116, C.ink, { w: 700 }); text('km', M + 16 + width(k, 116, 700), 380, 66, C.dim, { w: 500 });
       if (cycle(2, 4)) lives(W - M, 300, 84); else text(hhmm(), W - M, 380, 108, C.ink, { w: 600, align: 'right' }); return;
@@ -263,8 +290,10 @@ export function createDash(ctx) {
     const rpm = sweepT < 1.0 ? Math.max(st.rpm, Math.sin(clamp(sweepT) * Math.PI)) : st.rpm;
     revs(M, 112, W - 2 * M, 84, rpm, 30, flash);
     digits(sp, 680, 386, 350, sc); text('km/h', 868, 188, 76, C.dim, { w: 600, align: 'center' });
+    if (electric) battery(778, 220, 168, 172); else {
     { const b = clamp((ctx.boost || 0) / 2.4); box(714, 206, 20, 184, 10, C.line); if (b > 0.03) box(714, 390 - 184 * b, 20, 184 * b, 10, C.accent); } // supercharger boost
     box(764, 206, 208, 184, 28, flash ? DANGER : C.ink); text(gear, 868, 358, 176, flash ? WHITE : C.bg, { w: 800, align: 'center' });
+    }
     if (!band(r, 420, 136)) {
       const c = cycle(4, 3.2), k = km(st.odometer); // one large line, one fact at a time
       if (c === 1) text(t_(r.stage.name), M, 524, 104, C.ink, { w: 600, max: W - 2 * M });
@@ -280,6 +309,7 @@ export function createDash(ctx) {
     else if (st.menuOpen || slide > 0.45) menuScreen();
     else if (st.phase === 'idle') idleScreen(r);
     else rideScreen(r); // also during the crash: the reading of the last instant
+    if (ctx.power?.active && st.phase === 'riding' && !st.menuOpen) { g.lineWidth = 12; g.strokeStyle = C.accent; alpha(0.55 + 0.45 * Math.sin(clock * 9), () => { g.beginPath(); g.roundRect(8, 8, W - 16, h - 16, 26); g.stroke(); }); } // the power is on: a lit rim, nothing more
     if (st.phase === 'crash' && st.phaseT > 1.1) for (let i = 0; i < 7; i++) { const y = Math.random() * h, n = 8 + Math.random() * 60; g.drawImage(canvas, 0, y * px, W * px, n * px, (Math.random() - 0.5) * 180, y, W, n); } // torn picture
     texture.needsUpdate = true;
   }
@@ -294,12 +324,14 @@ export function createDash(ctx) {
     hit(u, v) {
       const x = u * W, y = v * H;
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return null;
-      if (y < TAB_H) { const i = Math.floor(Math.max(0, x) / TAB_W); if (i > 2) return 'close'; if (i !== tab) { tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
+      if (y < TAB_H) { const i = Math.floor(Math.max(0, x) / TAB_W); if (i > 3) return 'close'; if (i !== tab) { tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
+      if (tab === 3) { if (x < LIST_W) { look = bikes()[Math.min(5, Math.floor((y - TAB_H) / ROW_H))]?.id ?? look; acc = 1; } return 'menu'; }
       return GROUPS[tab][1][(x < W / 2 ? 0 : 1) + (y < TAB_H + CELL_H ? 0 : 2)] ?? 'menu';
     },
     update(dt) {
       const st = ctx.state;
       clock += dt; msgT += st.phase === 'idle' ? dt : 0; stageT += dt; sweepT += dt; tabT += dt; tapT += dt; slowT += dt;
+      powerT += dt; if (newsT > 0) { if ((newsT -= dt) <= 0) { news.shift(); acc = 1; } } else if (news.length) newsT = 4.5;
       if (downed && !ctx.police.active && st.phase === 'riding') { downed = false; lostT = 3.5; acc = 1; }
       lostT = Math.max(0, lostT - dt); qualityT = Math.max(0, qualityT - dt); near = Math.max(0, near - dt * 1.6); hintT = Math.max(0, hintT - dt);
       if (st.phase !== 'intro' || st.phaseT > 2.9) boot += dt; // logo plays as the curtain lifts

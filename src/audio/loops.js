@@ -4,6 +4,7 @@ import { reseed } from './synth.js';
 import { RIDE } from './sounds-ride.js';
 import { WORLD, SPACES } from './sounds-world.js';
 import { CRASH_SOUNDS } from './sounds-crash.js';
+import { POWER_SOUNDS } from './sounds-power.js';
 
-export const LOOPS = { ...RIDE, ...WORLD, ...CRASH_SOUNDS, ...SPACES };
+export const LOOPS = { ...RIDE, ...WORLD, ...CRASH_SOUNDS, ...POWER_SOUNDS, ...SPACES };
 export function bake(name) { reseed(name); return LOOPS[name](); } // same sound whatever the order

@@ -66,7 +66,7 @@ export function createHelis(ctx, effects) {
       seq = chase.chases;
       const f = route.at(state.s).stage.police;
       const hunt = chase.mode === 'perseguicao';
-      if (hunt || chase.chases === 1 || Math.random() < 0.35 + f * 0.6) launch(cop, Math.random() < 0.5 ? -1 : 1, -95, 26, 34, hunt ? 1e9 : 90);
+      if (hunt || chase.stars > 2 || chase.chases === 1 || Math.random() < 0.35 + f * 0.6) launch(cop, Math.random() < 0.5 ? -1 : 1, -95, 26, 34, hunt ? 1e9 : 90);
     }
     if (!chase.on && cop.active) { cop.leaving = true; if (chase.mode === 'desligada') cop.gone = true; }
     if (state.phase === 'riding' && state.speed > 15 && !tv.active) {

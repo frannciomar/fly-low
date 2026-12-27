@@ -1,4 +1,4 @@
-// The key in the ignition and its keychain. One original charm per panel theme, hung on a small chain of masses
+// The key in the ignition and its keychain. One original charm per machine, hung on a small chain of masses
 // (verlet) that feels gravity, throttle, brakes, corners, flicks, engine buzz and wind, and rests on the yoke, the
 // stem nut and the fork caps instead of passing through them. Space: the yoke's own (x right, y forward, z up the axis).
 import * as THREE from 'three';
@@ -7,7 +7,7 @@ import { SLOT } from './themes.js';
 
 const LOCK = [0, 0.0425, 0.0045], HOLE = 0.0292, BIG = 1.28; // charms are a little generous: they are read at arm's length
 const SEG = [0.0165, 0.0230]; // ring, leash; the charm brings its own length
-const GOLDEN = 0xd8a648, BRASS = 0xc8973f, ROSE = 0xdc9a80, STEEL = 0xc9ced4;
+const GOLDEN = 0xd8a648, STEEL = 0xc9ced4;
 const X90 = [-Math.PI / 2, 0, 0];
 
 const torus = (r, t, a = 22, b = 8) => new THREE.TorusGeometry(r, t, b, a);
@@ -17,81 +17,75 @@ const shift = (pts, dx, dy, k = 1) => pts.map(([x, y]) => [x * k + dx, y * k + d
 const slab = (pts, th, holes = []) => plate(pts, th - 0.0014, { spline: false, bevel: 0.0007, bevelSegments: 2, holes }); // z 0 .. th
 
 // Each charm hangs from (0, 0, 0) down -Y, facing +Z. len = where its weight ends.
+const ACC = { slot: SLOT.accent }, BODY = { slot: SLOT.body }, TANK = { slot: SLOT.tank }, FORK = { slot: SLOT.fork };
 const CHARMS = {
-  samurai: { // sword guard in blackened iron and gold, red silk cord and tassel
-    bow: 0x1a1412, inlay: GOLDEN, ring: GOLDEN, len: 0.046, r: 0.0040,
-    leash: (b) => { for (const s of [-1, 1]) b.add('textile', sweep([[0, 0, 0], [s * 0.0016, -0.008, s * 0.0008], [-s * 0.0014, -0.016, -s * 0.0008], [0, -0.024, 0]], { r: 0.0015, side: V(0, 0, 1), seg: 14, rad: 7 }), null, 0xc01820); },
+  japao: { // sword guard in blackened iron and gold, red silk cord and tassel
+    bow: BODY, inlay: ACC, ring: GOLDEN, len: 0.046, r: 0.0040,
+    leash: (b) => { for (const s of [-1, 1]) b.add('textile', sweep([[0, 0, 0], [s * 0.0016, -0.008, s * 0.0008], [-s * 0.0014, -0.016, -s * 0.0008], [0, -0.024, 0]], { r: 0.0015, side: V(0, 0, 1), seg: 14, rad: 7 }), null, ACC); },
     make(b) {
       const lobes = shift(polar((a) => 0.0158 * (1 + 0.055 * Math.cos(4 * a))), 0, -0.0165), y = -0.0165;
       b.add('metal', slab(lobes, 0.0030, [[0, y, 0.0026, 0.0068], [-0.0082, y, 0.0024, 0.0042], [0.0082, y, 0.0024, 0.0042]]), { p: [0, 0, -0.0015] }, 0x3a332e);
       b.add('chrome', loopTube(lobes, 0.0015, 0, 8), null, GOLDEN);
       for (let i = 0; i < 4; i++) { const a = Math.PI / 4 + i * Math.PI / 2; b.add('chrome', blob(0.0020, 0.0034, 0.0022, { n: 2, m: 2, nu: 10, nv: 6 }), { p: [Math.cos(a) * 0.0112, y + Math.sin(a) * 0.0112, 0.0004], r: [0, 0, a - Math.PI / 2] }, GOLDEN); }
-      b.add('textile', blob(0.0032, 0.0032, 0.0030, { n: 2, m: 2, nu: 12, nv: 8 }), { p: [0, -0.0345, 0] }, 0xc01820);
+      b.add('textile', blob(0.0032, 0.0032, 0.0030, { n: 2, m: 2, nu: 12, nv: 8 }), { p: [0, -0.0345, 0] }, ACC);
       b.add('chrome', lathe([[0.0030, 0], [0.0034, 0.0012], [0.0034, 0.0032], [0.0026, 0.0040]], 18), { p: [0, -0.0375, 0], r: [Math.PI / 2, 0, 0] }, GOLDEN);
-      b.add('textile', sweep([[0, -0.0400, 0], [0, -0.0480, 0], [0, -0.0580, 0]], { r: (t) => [0.0030 + 0.0022 * t, 0.0026 + 0.0012 * t], side: V(1, 0, 0), seg: 8, rad: 22, disp: (t, p) => 0.0006 * Math.sin(p * 11) }), null, 0xd01c24);
+      b.add('textile', sweep([[0, -0.0400, 0], [0, -0.0480, 0], [0, -0.0580, 0]], { r: (t) => [0.0030 + 0.0022 * t, 0.0026 + 0.0012 * t], side: V(1, 0, 0), seg: 8, rad: 22, disp: (t, p) => 0.0006 * Math.sin(p * 11) }), null, ACC);
     },
   },
-  carbono: { // carbon tag in an anodised frame, webbing strap
-    bow: 0x101215, inlay: 0xb4e018, ring: 0x3a3e44, len: 0.040, r: 0.0036,
-    leash: (b) => { b.add('textile', sweep([[0, 0.002, 0], [0, -0.012, 0.0004], [0, -0.025, 0]], { r: [0.0052, 0.0009], side: V(1, 0, 0), seg: 8, rad: 12, n: 5 }), null, 0xb4e018); b.add('metal', slab(roundRectPts(0.0135, 0.0050, 0.0012, 3), 0.0032), { p: [0, -0.0225, -0.0016] }, 0x24272b); },
+  brasil: { // enamelled macaw in flight, tail feathers in the colours of the bike
+    bow: BODY, inlay: ACC, ring: GOLDEN, len: 0.046, r: 0.0042,
+    leash: (b) => { for (const s of [-1, 1]) b.add('textile', sweep([[0, 0, 0], [s * 0.0014, -0.008, 0], [-s * 0.0014, -0.016, 0], [0, -0.024, 0]], { r: 0.0013, side: V(0, 0, 1), seg: 12, rad: 6 }), null, s > 0 ? ACC : BODY); },
     make(b) {
-      const o = [[-0.0085, -0.002], [0.0085, -0.002], [0.0130, -0.0075], [0.0130, -0.0335], [0.0085, -0.039], [-0.0085, -0.039], [-0.0130, -0.0335], [-0.0130, -0.0075]].reverse();
-      b.add('carbon', slab(o, 0.0030), { p: [0, 0, -0.0015] }, 0xffffff);
-      b.add('metal', loopTube(o, 0.0014, 0, 8), null, 0xb4e018);
-      for (const s of [-1, 0, 1]) b.add('paint', slab([[-0.0066, -0.0016], [0.0036, -0.0016], [0.0066, 0.0016], [-0.0036, 0.0016]], 0.0010), { p: [0, -0.0205 + s * 0.0056, 0.0012] }, s ? 0xb4e018 : 0xf2f6f7); // speed bars
-      for (const y of [-0.0078, -0.0333]) b.add('metal', disc(0.0021, 0.0008, 0.0004), { p: [0, y, 0.0017] }, 0xd4d8dc);
+      const leaf = (x, y, len, w, a, c, z = 0) => b.add('paint', blob(w, len, 0.0014, { n: 1.7, m: 2, nu: 14, nv: 6 }), { p: [x + Math.sin(a) * len, y - Math.cos(a) * len, z], r: [0, 0, a] }, c);
+      for (const [i, c] of [[-1, ACC], [0, BODY], [1, ACC]]) leaf(i * 0.0016, -0.0225, 0.0125 - Math.abs(i) * 0.0015, 0.0024, i * 0.15, c, -0.0004); // tail
+      for (const s of [-1, 1]) { leaf(s * 0.004, -0.0095, 0.0110, 0.0042, s * 1.25, BODY); leaf(s * 0.004, -0.0125, 0.0092, 0.0034, s * 0.98, ACC, 0.0008); leaf(s * 0.004, -0.0150, 0.0070, 0.0027, s * 0.72, FORK, 0.0014); }
+      b.add('paint', blob(0.0052, 0.0088, 0.0034, { n: 2, m: 2, nu: 16, nv: 8 }), { p: [0, -0.0155, 0.0006] }, BODY);
+      b.add('paint', blob(0.0046, 0.0048, 0.0036, { n: 2, m: 2, nu: 16, nv: 8 }), { p: [0, -0.0060, 0.0010] }, BODY); b.add('paint', blob(0.0024, 0.0028, 0.0014, { n: 2, m: 2, nu: 12, nv: 6 }), { p: [0.0018, -0.0060, 0.0040] }, 0xfaf6ee);
+      b.add('satin', blob(0.0008, 0.0008, 0.0006, { n: 2, m: 2, nu: 8, nv: 4 }), { p: [0.0020, -0.0054, 0.0054] }, 0x08080a); b.add('satin', sweep([[0.0036, -0.0050, 0.0022], [0.0066, -0.0062, 0.0024], [0.0070, -0.0092, 0.0022]], { r: (t) => [0.0022 * (1 - 0.75 * t), 0.0019 * (1 - 0.7 * t)], side: V(0, 0, 1), seg: 10, rad: 10 }), null, 0x141416);
+      b.add('chrome', torus(0.0016, 0.0005, 12, 5), { p: [0, -0.0004, 0] }, GOLDEN);
     },
   },
-  heritage: { // saddle-leather fob with a brass compass
-    bow: 0x5a3018, inlay: BRASS, ring: BRASS, len: 0.043, r: 0.0036,
-    leash: (b) => { b.add('glove', sweep([[0, 0.002, 0], [0, -0.012, 0.0003], [0, -0.025, 0]], { r: [0.0042, 0.0013], side: V(1, 0, 0), seg: 8, rad: 12, n: 4 }), null, 0x9c5426); b.add('chrome', disc(0.0020, 0.0022, 0.0006), { p: [0, -0.0195, 0] }, BRASS); },
+  italia: { // twisted lucky horn under a gold crown
+    bow: 0x16181b, inlay: BODY, ring: GOLDEN, len: 0.044, r: 0.0046,
+    leash: (b) => chain(b, GOLDEN),
     make(b) {
-      const drop = [[-0.0050, -0.001], [0.0050, -0.001], [0.0085, -0.009], [0.0138, -0.021], [0.0138, -0.032], [0.0078, -0.0405], [0, -0.0428], [-0.0078, -0.0405], [-0.0138, -0.032], [-0.0138, -0.021], [-0.0085, -0.009]].reverse();
-      const line = new THREE.SplineCurve([...drop, drop[0]].map((q) => new THREE.Vector2(...q))).getPoints(72).slice(0, -1).map((q) => [q.x, q.y]);
-      b.add('glove', slab(line, 0.0036), { p: [0, 0, -0.0018] }, 0xa85c2a);
-      line.forEach((q, i) => { if (i % 3 === 0) { const n = line[(i + 1) % 72]; b.add('satin', blob(0.0010, 0.00034, 0.0003, { nu: 6, nv: 4 }), { p: [q[0] * 0.86, -0.0225 + (q[1] + 0.0225) * 0.90, 0.0020], r: [0, 0, Math.atan2(n[1] - q[1], n[0] - q[0])] }, 0xf2e2bc); } }); // saddle stitch
-      b.add('chrome', lathe([[0, 0.0012], [0.0072, 0.0012], [0.0078, 0.0024], [0.0092, 0.0022], [0.0096, 0], [0.0096, -0.001]], 36), { p: [0, -0.0265, 0.0016] }, BRASS);
-      for (let i = 0; i < 4; i++) { const a = i * Math.PI / 2; b.add('metal', slab([[-0.0013, 0], [0, -0.0006], [0.0013, 0], [0, 0.0064]], 0.0016), { p: [0, -0.0265, 0.0026], r: [0, 0, a] }, i ? 0x4a2c16 : 0xb8301a); }
+      b.add('paint', sweep([[0, -0.0050, 0], [0.0016, -0.014, 0.0006], [-0.0012, -0.025, 0], [-0.0010, -0.034, -0.0004], [0.0034, -0.0430, 0]], { r: (t) => { const q = 0.0072 * Math.pow(1 - t, 0.62) + 0.0006; return [q, q]; }, side: V(1, 0, 0), seg: 34, rad: 20, disp: (t, f) => 0.0007 * Math.sin(f * 3 + t * 22) * (1 - t) }), null, BODY);
+      b.add('chrome', lathe([[0.0074, -0.003], [0.0082, 0.000], [0.0078, 0.0022], [0.0052, 0.0034], [0, 0.0038]], 26), { p: [0, -0.0052, 0], r: X90 }, GOLDEN);
+      for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; b.add('chrome', blob(0.0013, 0.0024, 0.0013, { n: 2, m: 2, nu: 8, nv: 6 }), { p: [Math.cos(a) * 0.0068, -0.0020, Math.sin(a) * 0.0068] }, GOLDEN); }
     },
   },
-  sakura: { // enamelled cherry blossom and a little bell
-    bow: 0xf0d3d6, inlay: 0xd13a70, ring: 0xe8b0b8, len: 0.043, r: 0.0042,
-    leash: (b) => { for (const s of [-1, 1]) b.add('textile', sweep([[0, 0, 0], [s * 0.0013, -0.008, 0], [s * 0.0013, -0.017, 0], [0, -0.024, 0]], { r: 0.0012, side: V(0, 0, 1), seg: 10, rad: 6 }), null, 0xe0487e); b.add('textile', blob(0.0028, 0.0024, 0.0024, { n: 2, m: 2, nu: 12, nv: 8 }), { p: [0, -0.0205, 0] }, 0xe0487e); },
+  eua: { // polished star medal, enamel centre, short webbing
+    bow: BODY, inlay: ACC, ring: STEEL, len: 0.042, r: 0.0040,
+    leash: (b) => { for (const [x, c] of [[-0.0034, BODY], [0, ACC], [0.0034, BODY]]) b.add('textile', sweep([[x, 0.002, 0], [x, -0.012, 0.0004], [x, -0.025, 0]], { r: [0.0018, 0.0010], side: V(1, 0, 0), seg: 8, rad: 10, n: 4 }), null, c); b.add('chrome', slab(roundRectPts(0.0140, 0.0046, 0.0010, 3), 0.0032), { p: [0, -0.0225, -0.0016] }, STEEL); },
     make(b) {
-      const y = -0.0170, petal = (a) => { const t = ((a - Math.PI / 2) / (Math.PI * 2 / 5) % 1 + 1) % 1, k = Math.abs(t - 0.5) * 2; return 0.0170 * (0.56 + 0.44 * Math.pow(1 - k * k * k, 0.45) - 0.15 * Math.exp(-Math.pow((t - 0.5) / 0.055, 2))); };
-      const o = shift(polar(petal, 120), 0, y);
-      b.add('paint', slab(o, 0.0034), { p: [0, 0, -0.0017] }, 0xf49ab8);
-      b.add('chrome', loopTube(o, 0.0008, 0.0008, 6), null, 0xf2c8b0);
-      for (let i = 0; i < 5; i++) { const a = Math.PI / 2 + (i + 0.5) * Math.PI * 0.4; b.add('paint', blob(0.0022, 0.0052, 0.0009, { n: 2, m: 2, nu: 12, nv: 6 }), { p: [Math.cos(a) * 0.0072, y + Math.sin(a) * 0.0072, 0.0015], r: [0, 0, a - Math.PI / 2] }, 0xffe0ea); b.add('chrome', blob(0.0007, 0.0007, 0.0007, { n: 2, m: 2, nu: 6, nv: 4 }), { p: [Math.cos(a + 0.63) * 0.0052, y + Math.sin(a + 0.63) * 0.0052, 0.0024] }, GOLDEN); }
-      b.add('chrome', blob(0.0026, 0.0026, 0.0018, { n: 2, m: 2, nu: 14, nv: 8 }), { p: [0, y, 0.0018] }, GOLDEN);
-      b.add('chrome', torus(0.0014, 0.0004, 12, 5), { p: [0, -0.0350, 0] }, GOLDEN);
-      b.add('chrome', blob(0.0050, 0.0050, 0.0050, { n: 2, m: 2, nu: 20, nv: 12 }), { p: [0, -0.0410, 0] }, GOLDEN);
-      b.add('satin', blob(0.0034, 0.0006, 0.0010, { nu: 10, nv: 4 }), { p: [0, -0.0432, 0.0042] }, 0x2a1408); b.add('chrome', torus(0.0049, 0.0004, 20, 5), { p: [0, -0.0408, 0], r: X90 }, 0xf6d890);
+      const y = -0.0215, st = (R, k) => Array.from({ length: 10 }, (_, i) => { const a = Math.PI / 2 + i * Math.PI / 5, r = i & 1 ? R * k : R; return [Math.cos(a) * r, y + Math.sin(a) * r]; });
+      b.add('chrome', loopTube(shift(polar(() => 0.0200, 60), 0, y), 0.0014, 0, 8), null, STEEL); b.add('chrome', slab(st(0.0196, 0.46), 0.0032), { p: [0, 0, -0.0016] }, STEEL); b.add('paint', slab(st(0.0140, 0.44), 0.0014), { p: [0, 0, 0.0012] }, BODY);
+      b.add('chrome', disc(0.0036, 0.0010), { p: [0, y, 0.0030] }, ACC); b.add('chrome', torus(0.0022, 0.0006, 14, 5), { p: [0, -0.0006, 0] }, STEEL);
     },
   },
-  aurora: { // crystal that keeps a little of the northern lights
-    bow: 0x2c1c70, inlay: 0x5fe6d4, ring: 0xbfc4e8, len: 0.043, r: 0.0050,
+  noruega: { // ice crystal with a cold light inside
+    bow: BODY, inlay: ACC, ring: 0xbfc4e8, len: 0.043, r: 0.0050,
     leash: (b) => chain(b, 0xc8cdf0),
     make(b) {
       const p = [[0, 0.0415], [0.0056, 0.0330], [0.0098, 0.0215], [0.0092, 0.0110], [0.0050, 0.0050]].map(([x, y]) => new THREE.Vector2(x, -y)), g = new THREE.LatheGeometry(p, 6).toNonIndexed();
-      const q = g.attributes.position, c = new Float32Array(q.count * 3), A = new THREE.Color(0x35f0d2), B = new THREE.Color(0x8a4cff), C = new THREE.Color();
+      const q = g.attributes.position, c = new Float32Array(q.count * 3), A = new THREE.Color(0xffffff), B = new THREE.Color(0x5c6c84), C = new THREE.Color();
       for (let i = 0; i < q.count; i += 3) { const ym = (q.getY(i) + q.getY(i + 1) + q.getY(i + 2)) / 3, face = 0.70 + 0.30 * Math.sin(i * 2.4); C.lerpColors(B, A, smooth(-0.010, -0.034, ym)).multiplyScalar(face); for (let k = 0; k < 3; k++) C.toArray(c, (i + k) * 3); }
       g.setAttribute('color', new THREE.BufferAttribute(c, 3)); g.computeVertexNormals(); b.add('crystal', g);
       b.add('chrome', lathe([[0, 0.0012], [0.0040, 0.0010], [0.0058, -0.0012], [0.0070, -0.0052], [0.0064, -0.0056]], 18), { p: [0, -0.0012, 0], r: X90 }, 0xd4d8f4);
       for (let i = 0; i < 3; i++) { const a = i * Math.PI * 2 / 3 + 0.5; b.add('chrome', sweep([[Math.cos(a) * 0.0058, -0.004, Math.sin(a) * 0.0058], [Math.cos(a) * 0.0100, -0.012, Math.sin(a) * 0.0100], [Math.cos(a) * 0.0102, -0.0205, Math.sin(a) * 0.0102]], { r: 0.0007, seg: 8, rad: 6 }), null, 0xd4d8f4); }
     },
   },
-  perola: { // pearl held by a rose-gold ribbon, small pearl drop
-    bow: 0xefe4d6, inlay: 0xdc9a80, ring: ROSE, len: 0.044, r: 0.0060,
-    leash: (b) => chain(b, ROSE),
+  russia: { // little nesting doll, lacquered, with a painted face and shawl
+    bow: 0x3a3f44, inlay: ACC, ring: 0xb4b9be, len: 0.043, r: 0.0060,
+    leash: (b) => chain(b, 0xb4b9be),
     make(b) {
-      const y = -0.0165, R = 0.0112;
-      b.add('pearl', blob(R, R, R, { n: 2, m: 2, nu: 28, nv: 18 }), { p: [0, y, 0] }, 0xfff4ea);
-      b.add('chrome', torus(R + 0.0004, 0.0009, 40, 7), { p: [0, y, 0], r: [0, 0.55, 0] }, ROSE); b.add('chrome', torus(R + 0.0004, 0.0009, 40, 7), { p: [0, y, 0], r: [0, -0.95, 0] }, ROSE);
-      b.add('chrome', lathe([[0, 0.0016], [0.0026, 0.0014], [0.0044, 0], [0.0052, -0.0022]], 20), { p: [0, y + R + 0.0012, 0], r: X90 }, ROSE);
-      for (const s of [-1, 1]) b.add('chrome', sweep([[0, y - R - 0.0002, 0.001], [s * 0.0060, y - R + 0.0024, 0.002], [s * 0.0078, y - R - 0.0016, 0.001], [0, y - R - 0.0008, 0.001]], { r: [0.0016, 0.0005], side: V(0, 0, 1), seg: 14, rad: 7 }), null, ROSE); // bow
-      b.add('chrome', torus(0.0013, 0.0004, 12, 5), { p: [0, y - R - 0.0024, 0] }, ROSE);
-      b.add('pearl', blob(0.0054, 0.0062, 0.0054, { n: 2, m: 2, nu: 20, nv: 12 }), { p: [0, y - R - 0.0100, 0] }, 0xffe9e2);
+      const L = (pts, c, seg = 30) => b.add('paint', lathe(pts, seg), { r: X90 }, c);
+      L([[0.0004, -0.0012], [0.0044, -0.0022], [0.0074, -0.0056], [0.0080, -0.0098], [0.0070, -0.0138], [0.0074, -0.0160], [0.0104, -0.0206], [0.0118, -0.0262]], ACC); // shawl
+      L([[0.0118, -0.0262], [0.0120, -0.0276], [0.0120, -0.0290], [0.0118, -0.0304]], 0xe2b64a); L([[0.0118, -0.0304], [0.0114, -0.0352], [0.0098, -0.0402], [0.0088, -0.0418], [0, -0.0420]], BODY);
+      b.add('paint', blob(0.0052, 0.0056, 0.0022, { n: 2, m: 2, nu: 20, nv: 8 }), { p: [0, -0.0092, 0.0064] }, 0xf6d6bc);
+      for (const s of [-1, 1]) { b.add('satin', blob(0.0007, 0.0009, 0.0005, { nu: 8, nv: 4 }), { p: [s * 0.0019, -0.0084, 0.0085] }, 0x1a120e); b.add('satin', blob(0.0011, 0.0009, 0.0004, { n: 2, m: 2, nu: 8, nv: 4 }), { p: [s * 0.0030, -0.0108, 0.0077] }, 0xe88a80); b.add('satin', blob(0.0026, 0.0014, 0.0005, { n: 2, m: 2, nu: 10, nv: 4 }), { p: [s * 0.0020, -0.0054, 0.0080], r: [0, 0, -s * 0.5] }, 0x4a2a16); }
+      b.add('satin', blob(0.0010, 0.0005, 0.0004, { nu: 8, nv: 4 }), { p: [0, -0.0119, 0.0083] }, 0xb01c20);
+      for (let i = 0; i < 5; i++) { const a = i * Math.PI * 0.4; b.add('paint', blob(0.0017, 0.0017, 0.0008, { n: 2, m: 2, nu: 10, nv: 4 }), { p: [Math.cos(a) * 0.0027, -0.0222 + Math.sin(a) * 0.0027, 0.0106], r: [0.25, 0, 0] }, 0xfaf4ea); } b.add('paint', blob(0.0015, 0.0015, 0.0011, { n: 2, m: 2, nu: 10, nv: 4 }), { p: [0, -0.0222, 0.0112] }, 0xe2b64a);
     },
   },
 };
@@ -101,7 +95,6 @@ export function createKeychain(ctx, mats) {
   const own = {
     ...mats,
     crystal: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.05, metalness: 0.15, clearcoat: 1, clearcoatRoughness: 0.03, emissive: 0x46d8e0, emissiveIntensity: 0.2, envMapIntensity: 1.8, flatShading: true }),
-    pearl: new THREE.MeshPhysicalMaterial({ vertexColors: true, color: 0xffffff, roughness: 0.22, metalness: 0, clearcoat: 1, clearcoatRoughness: 0.08, sheen: 1, sheenColor: new THREE.Color(0xe8b8d8), sheenRoughness: 0.35, envMapIntensity: 1.3 }),
   };
   const group = new THREE.Group(), key = new THREE.Group(), sets = {}; group.name = 'keychain'; group.add(key); key.position.set(...LOCK);
   let cur = null, name = '';
@@ -122,8 +115,9 @@ export function createKeychain(ctx, mats) {
     group.traverse((o) => { o.layers.set(1); if (o.isMesh) { o.frustumCulled = false; o.name = 'keep-key'; } });
     return out;
   }
-  function setTheme(id) {
-    if (!CHARMS[id]) id = 'samurai'; if (id === name) return; name = id; cur = sets[id] ||= build(id);
+  function setTheme(id, glow = 0xffffff) {
+    own.crystal.color.set(glow); own.crystal.emissive.set(glow).multiplyScalar(0.7);
+    if (!CHARMS[id]) id = 'japao'; if (id === name) return; name = id; cur = sets[id] ||= build(id);
     for (const k in sets) for (const p of ['key', 'ring', 'leash', 'charm']) sets[k][p].visible = k === id;
     len[2] = cur.c.len * BIG; rad[3] = Math.min(0.0062, cur.c.r * BIG); rad[2] = 0.0045;
   }
@@ -158,7 +152,7 @@ export function createKeychain(ctx, mats) {
   ctx.events.on('engineStart', () => { kick = 1; });
 
   return {
-    group, materials: [own.crystal, own.pearl], setTheme, get charm() { return cur?.charm; },
+    group, materials: [own.crystal], setTheme, get charm() { return cur?.charm; },
     /** yoke: matrix of the yoke inside the steering group. */
     mount(parent, yoke) { parent.add(group); yoke.decompose(group.position, group.quaternion, group.scale); },
     /** acc = longitudinal acceleration; wind 0..1; buzz = engine and road vibration (m/s²). */

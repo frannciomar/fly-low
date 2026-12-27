@@ -1,16 +1,19 @@
 // Rider state machine, controls, arcade physics, lives and save.
 import { MAX_LIVES } from '../config.js';
 import { road, route, OPEN } from './road.js';
+import { createGarage, BIKES, BIKE_IDS, SKINS } from './garage.js';
 
 const SAVE_KEY = 'flylow.save.v1';
 const QUALITY_KEY = 'flylow.quality.v1';
 export const QUALITIES = ['auto', 'baixa', 'media', 'alta'];
 const VMAX = 117; // m/s, about 420 km/h
+const POWER_ON = 111.1, POWER_OFF = 105; // the arcade power wakes at 400 km/h and holds down to 378
 // crash cinematic, in real seconds: impact -> pieces break -> debris reaches the visor -> black
 export const CRASH = { black: 5.2, end: 6.4, timeScale: 0.06 };
 const OPTIONS_KEY = 'flylow.options.v1';
 // Gameplay options, changed on the panel while in slow motion. First value = follow the journey.
 export const OPTIONS = {
+  modo: ['arcade', 'normal'],
   idioma: ['pt', 'en', 'es'],
   clima: ['auto', 'limpo', 'nublado', 'chuva', 'tempestade', 'neblina', 'neve'],
   estacao: ['auto', 'primavera', 'verao', 'outono', 'inverno'],
@@ -19,7 +22,8 @@ export const OPTIONS = {
   transito: ['normal', 'nenhum', 'leve', 'pesado'],
   policia: ['auto', 'desligada', 'perseguicao'],
   painel: ['digital', 'classico'],
-  tema: ['samurai', 'carbono', 'heritage', 'sakura', 'aurora', 'perola'],
+  tema: BIKE_IDS, // which bike
+  pintura: SKINS, // its paint, rider suit and mascot colours
 };
 const SCENE_KEY = 'flylow.scene.v1';
 const HOURS = { amanhecer: 6.1, dia: 12.5, entardecer: 17.9, noite: 23 };
@@ -51,6 +55,7 @@ export function createGame(canvas, events) {
     s: saved?.s ?? 0, x: 3, speed: 0, lean: 0, steer: 0, heading: 0, turn: 0,
     throttle: false, timeScale: 1, slowmo: 0, rpm: 0, gear: 1,
     lives: saved?.lives ?? MAX_LIVES,
+    power: { ready: false, active: false, kind: 'corte', bike: 'japao' },
     odometer: saved?.odometer ?? 0, // metres in this journey
     best: saved?.best ?? 0,
     clock: 0, day: 1, fade: 1, invulnerable: 0, offroad: false, gameOver: false,
@@ -65,6 +70,9 @@ export function createGame(canvas, events) {
   try { savedOptions = JSON.parse(localStorage.getItem(OPTIONS_KEY)); } catch { /* none */ }
   state.options = Object.fromEntries(Object.entries(OPTIONS).map(([k, v]) => [k, v.includes(savedOptions?.[k]) ? savedOptions[k] : v[0]]));
   let clockShift = 0;
+  const garage = createGarage(state, events, local && q.has('unlock'));
+  const open = (key, v) => (key === 'tema' ? garage.bikeOpen(v) : key === 'pintura' ? garage.skinOpen(state.options.tema, v) : true);
+  for (const k of ['tema', 'pintura']) if (!open(k, state.options[k])) state.options[k] = OPTIONS[k][0];
 
   // Every departure from the start line has its own weather, season and time of day.
   // Weather and temperature last for the opening straight; season and the hour shift last the whole journey.
@@ -116,8 +124,11 @@ export function createGame(canvas, events) {
     if (key === 'quality') return cycleQuality(dir);
     const list = OPTIONS[key];
     if (!list) return;
-    state.options[key] = list[(list.indexOf(state.options[key]) + dir + list.length) % list.length];
+    let i = list.indexOf(state.options[key]);
+    do i = (i + dir + list.length) % list.length; while (!open(key, list[i])); // locked bikes and paints are skipped
+    state.options[key] = list[i];
     picked.delete(key);
+    if (key === 'tema' && !open('pintura', state.options.pintura)) { state.options.pintura = 'seria'; events.emit('option', { key: 'pintura', value: 'seria' }); }
     persist();
     events.emit('option', { key, value: state.options[key], dir });
   }
@@ -148,6 +159,7 @@ export function createGame(canvas, events) {
     try {
       localStorage.setItem(SAVE_KEY, JSON.stringify({ v: 2, s: state.s, lives: state.lives, odometer: state.odometer, best: state.best }));
     } catch { /* private mode */ }
+    garage.save();
   }
 
   function setPhase(p) { state.phase = p; state.phaseT = 0; }
@@ -290,6 +302,7 @@ export function createGame(canvas, events) {
       }
       const d = state.speed * sdt;
       state.s += d; state.odometer += d;
+      if (!auto) garage.ride(d, sdt, state.speed >= POWER_ON);
       const target = Math.max(-0.75, Math.min(0.75, Math.atan(state.turn / 9.8) * 0.65 * grip));
       state.lean += (target - state.lean) * Math.min(1, sdt * 6);
     } else if (state.phase === 'crash') {
@@ -301,6 +314,13 @@ export function createGame(canvas, events) {
     } else {
       state.lean += (0 - state.lean) * Math.min(1, dt * 4);
     }
+
+    // arcade power: only with the mascot earned, flat out
+    const id = state.options.tema, p = state.power;
+    p.kind = BIKES[id].power; p.bike = id;
+    p.ready = state.options.modo === 'arcade' && garage.mascotOpen(id);
+    const on = p.ready && state.phase === 'riding' && state.speed >= (p.active ? POWER_OFF : POWER_ON);
+    if (on !== p.active) { p.active = on; events.emit(on ? 'powerOn' : 'powerOff', p); }
 
     // gearbox / rpm (0..1) for audio and dashboard
     const tops = [0, 29, 48, 66, 83, 100, VMAX + 1];

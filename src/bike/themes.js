@@ -1,4 +1,4 @@
-// Panel themes. Each one is a full identity: LCD palette, dial art, numerals, needle, bezel, backlight, paint accents.
+// Paints: three for each of the six machines. Each one dresses the bike, the rider, the display and the dials.
 import * as THREE from 'three';
 
 export const SLOT = { accent: 1, glove: 2, fork: 3, body: 4, tank: 5, bezel: 6, housing: 7, hand: 8, cuff: 9, sleeve: 10, under: 11, pads: 12, frame: 13 };
@@ -13,14 +13,6 @@ const brushRing = (g, R, r, col) => { // dry-brush circle
     g.beginPath(); g.arc(0, 0, R * (r + o), a, a + len); g.stroke();
   }
   g.globalAlpha = 1;
-};
-const petal = (g, x, y, s, a, col, alpha) => {
-  g.save(); g.translate(x, y); g.rotate(a); g.scale(s, s); g.globalAlpha = alpha; g.fillStyle = col;
-  g.beginPath(); g.moveTo(0, 0.55); g.bezierCurveTo(-0.62, 0.2, -0.5, -0.5, -0.13, -0.55); g.lineTo(0, -0.38); g.lineTo(0.13, -0.55); g.bezierCurveTo(0.5, -0.5, 0.62, 0.2, 0, 0.55); g.fill(); g.restore();
-};
-const blossom = (g, x, y, s, a, alpha) => {
-  for (let i = 0; i < 5; i++) { const t = a + i * Math.PI * 0.4; petal(g, x + Math.sin(t) * s * 0.52, y - Math.cos(t) * s * 0.52, s, t, i & 1 ? '#f0a3bb' : '#f5b9ca', alpha); }
-  g.globalAlpha = alpha; g.fillStyle = '#c93e6e'; g.beginPath(); g.arc(x, y, s * 0.10, 0, 7); g.fill(); g.globalAlpha = 1;
 };
 const weave = (g, x0, y0, w, h, c, a, b) => {
   for (let y = 0; y < h; y += c) for (let x = 0; x < w; x += c) {
@@ -38,87 +30,92 @@ const curtain = (g, x0, x1, y, h, c1, c2, seed) => { // soft vertical light curt
   }
 };
 
-const SERIF = '"Hiragino Mincho ProN", "Noto Serif", Georgia, serif', DIDONE = 'Didot, "Bodoni 72", "Playfair Display", "Noto Serif Display", Georgia, serif';
-const GEO = 'Futura, "Century Gothic", "Avenir Next", Roboto, sans-serif', HELV = '"Helvetica Neue", Roboto, Arial, sans-serif', THIN = '"Avenir Next", "HelveticaNeue-Light", Roboto, Arial, sans-serif';
+const SERIF = '"Hiragino Mincho ProN", "Noto Serif", Georgia, serif', SLAB = 'Rockwell, "Roboto Slab", "American Typewriter", Georgia, serif';
+const GEO = 'Futura, "Century Gothic", "Avenir Next", Roboto, sans-serif', HELV = '"Helvetica Neue", Roboto, Arial, sans-serif', THIN = '"Avenir Next", "HelveticaNeue-Light", Roboto, Arial, sans-serif', BLOCK = '"DIN Condensed", "Avenir Next Condensed", "Roboto Condensed", Impact, sans-serif';
 
-export const THEMES = {
-  samurai: {
-    name: 'Samurai',
-    lcd: { bg: '#100c0b', ink: '#f6ead2', dim: '#b09f86', line: '#3a2d27', accent: '#e0382a', on: '#fff4e2', rev: 'brush' },
-    art(g, W, H) { g.save(); g.translate(W * 0.83, H * 0.46); brushRing(g, H, 0.40, '#7e1610'); g.restore(); },
-    dial: {
-      font: SERIF, weight: 700, ink: '#f3dfb4', big: '#f6ead2', red: '#e8321f', warn: '#b98a3a', tick: 'wedge', logo: '#f3dfb4',
-      paint(g, R) { radial(g, R, [[0, '#1c1110'], [0.6, '#0c0808'], [1, '#050303']]); brushRing(g, R, 0.43, '#c81f14'); },
-    },
-    needle: 0xf0c566, cap: 0x14100e, bezel: [0xd8a648, 0.2], light: [1, 0.62, 0.32], glow: 0xffa050,
-    bike: { accent: 0xc8963a, glove: 0xc8963a, fork: 0xc08a2c, body: 0x9a0c10, tank: 0x8a0a0e, housing: 0x120c0b, hand: 0x5a0c0e, cuff: 0x1a1210, sleeve: 0x1c1413, under: 0x160d0c, pads: 0x141010, frame: 0xb8862e }, tint: 0x160a08, decal: 0xf0d9a0,
+const css = (h) => `#${h.toString(16).padStart(6, '0')}`;
+const rgb = (h) => [h >> 16 & 255, h >> 8 & 255, h & 255];
+const blend = (a, b, k) => { const x = rgb(a), y = rgb(b); return x.reduce((s, v, i) => s * 256 + Math.round(v + (y[i] - v) * k), 0); };
+const lum = (h) => { const [r, g, b] = rgb(h); return (r * 0.3 + g * 0.59 + b * 0.11) / 255; };
+const rgba = (h, a) => `rgba(${rgb(h).join(',')},${a})`;
+
+// ---- one graphic language per machine; the paint gives it its colours ----
+const feather = (g, x, y, len, w, a, col) => { g.save(); g.translate(x, y); g.rotate(a); g.fillStyle = col; g.beginPath(); g.moveTo(0, 0); g.quadraticCurveTo(-w, -len * 0.55, 0, -len); g.quadraticCurveTo(w, -len * 0.55, 0, 0); g.fill(); g.restore(); };
+const star = (g, x, y, r, col) => { g.fillStyle = col; g.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + i * Math.PI / 5, q = i & 1 ? r * 0.40 : r; g.lineTo(x + Math.cos(a) * q, y + Math.sin(a) * q); } g.fill(); };
+const bolt = (g, x, y, s, col) => { g.fillStyle = col; g.beginPath(); [[0.18, -1], [-0.46, 0.12], [-0.06, 0.12], [-0.20, 1], [0.46, -0.22], [0.05, -0.22]].forEach(([a, b]) => g.lineTo(x + a * s, y + b * s)); g.closePath(); g.fill(); };
+const STYLE = {
+  japao: { rev: 'brush', font: SERIF, weight: 700, tick: 'wedge',
+    paint(g, R, p) { radial(g, R, [[0, css(p.hi)], [0.6, css(p.bg)], [1, css(p.lo)]]); brushRing(g, R, 0.43, css(p.accent)); },
+    art(g, W, H, p) { g.save(); g.translate(W * 0.83, H * 0.46); brushRing(g, H, 0.40, css(blend(p.bg, p.accent, 0.45))); g.restore(); } },
+  brasil: { rev: 'petals', font: GEO, weight: 700, tick: 'petal',
+    paint(g, R, p) { radial(g, R, [[0, css(p.hi)], [0.7, css(p.bg)], [1, css(p.lo)]]); for (let i = 0; i < 15; i++) feather(g, 0, R * 0.06, R * (i & 1 ? 0.42 : 0.50), R * 0.07, (i - 7) * 0.40, rgba([p.accent, p.b, p.t][i % 3], 0.42)); },
+    art(g, W, H, p) { for (let i = 0; i < 9; i++) feather(g, W * 1.02, H * 0.62, H * 0.62, H * 0.075, -2.1 + i * 0.27, rgba([p.accent, p.b, p.t][i % 3], 0.24)); } },
+  italia: { rev: 'watts', font: HELV, weight: 800, italic: true, tick: 'block',
+    paint(g, R, p) { weave(g, -R, -R, 2 * R, 2 * R, R / 22, css(p.hi), css(p.lo)); const f = g.createRadialGradient(0, 0, R * 0.3, 0, 0, R); f.addColorStop(0, rgba(p.bg, 0.8)); f.addColorStop(0.6, rgba(p.bg, 0.25)); f.addColorStop(1, rgba(p.lo, 0.9)); g.fillStyle = f; g.fillRect(-R, -R, 2 * R, 2 * R); bolt(g, 0, -R * 0.10, R * 0.40, rgba(p.accent, 0.42)); },
+    art(g, W, H, p) { g.globalAlpha = 0.5; weave(g, 0, 0, W, H, 16, css(p.hi), css(p.bg)); g.globalAlpha = 1; } },
+  eua: { rev: 'ticks', font: SLAB, weight: 700, tick: 'baton',
+    paint(g, R, p) { radial(g, R, [[0, css(p.hi)], [0.75, css(p.bg)], [1, css(p.lo)]]); g.strokeStyle = rgba(p.ink, 0.10); g.lineWidth = R * 0.004; for (let r = 0.06; r < 0.5; r += 0.02) { g.beginPath(); g.arc(0, 0, R * r, 0, 7); g.stroke(); } star(g, 0, -R * 0.02, R * 0.36, rgba(p.accent, 0.34)); },
+    art(g, W, H, p) { star(g, W * 0.86, H * 0.40, H * 0.36, rgba(p.accent, 0.13)); } },
+  noruega: { rev: 'glow', font: THIN, weight: 500, tick: 'glow',
+    paint(g, R, p) { radial(g, R, [[0, css(p.hi)], [0.55, css(p.bg)], [1, css(p.lo)]]); curtain(g, -R, R, R * 0.45, R * 1.0, rgba(p.b, 0.30), rgba(p.accent, 0.32), 2); g.strokeStyle = rgba(p.ink, 0.25); g.lineWidth = R * 0.008; for (let i = 0; i < 6; i++) { const a = i * Math.PI / 3; g.beginPath(); g.moveTo(0, 0); g.lineTo(Math.cos(a) * R * 0.46, Math.sin(a) * R * 0.46); for (const k of [0.24, 0.34]) for (const s of [-0.6, 0.6]) { g.moveTo(Math.cos(a) * R * k, Math.sin(a) * R * k); g.lineTo(Math.cos(a) * R * k + Math.cos(a + s) * R * 0.09, Math.sin(a) * R * k + Math.sin(a + s) * R * 0.09); } g.stroke(); } },
+    art(g, W, H, p) { curtain(g, W * 0.45, W, H * 0.62, H * 0.6, rgba(p.b, 0.18), rgba(p.accent, 0.16), 3); } },
+  russia: { rev: 'blocks', font: BLOCK, weight: 700, tick: 'line',
+    paint(g, R, p) { g.fillStyle = css(p.bg); g.fillRect(-R, -R, 2 * R, 2 * R); g.save(); g.beginPath(); g.arc(0, 0, R * 0.50, 0, 7); g.clip(); for (let i = 1; i < 12; i += 2) { const a = i * Math.PI / 6; g.fillStyle = rgba(p.accent, 0.34); g.beginPath(); g.moveTo(0, 0); g.arc(0, 0, R, a, a + Math.PI / 6); g.fill(); } g.restore(); g.strokeStyle = css(p.ink); g.lineWidth = R * 0.012; g.beginPath(); g.arc(0, 0, R * 0.50, 0, 7); g.stroke(); },
+    art(g, W, H, p) { for (let i = 1; i < 9; i += 2) { const a = Math.PI + i * Math.PI / 18; g.fillStyle = rgba(p.accent, 0.11); g.beginPath(); g.moveTo(W, H); g.arc(W, H, W, a, a + Math.PI / 18); g.fill(); } } },
+};
+
+// Eighteen paints: [body, tank, accent, under, frame, fork] [glove, cuff, sleeve, pads] [display ground, ink, accent] bezel
+const PAINT = {
+  japao: {
+    seria: [[0x15161a, 0x0e0f12, 0xc4102a, 0x08090a, 0x2a2c31, 0xc4102a], [0x17171a, 0x1e1e22, 0x141417, 0x0a0a0b], [0x0d0c0d, 0xf4ece4, 0xe8283c], 0x8c1020],
+    colorida: [[0x5a22c4, 0x240a5c, 0xb8f014, 0x160738, 0xb8f014, 0xff5a14], [0x240a5c, 0xb8f014, 0x34128a, 0x160738], [0x12082c, 0xf4f0ff, 0xc2f52a], 0xb8f014],
+    feminina: [[0xf7c0d0, 0xfff4f4, 0xd8245e, 0xe890aa, 0xf4e6e6, 0xf08cac], [0xfdeef0, 0xf09ab6, 0xfbe4e8, 0xd8245e], [0xfbeaee, 0x4c1a30, 0xc81e58], 0xf0a0b4],
   },
-  carbono: {
-    name: 'Carbono',
-    lcd: { bg: '#0b0e11', ink: '#f2f6f7', dim: '#93a0a6', line: '#29323a', accent: '#c4f221', on: '#0b0e11', rev: 'bars' },
-    art(g, W, H) { g.globalAlpha = 0.5; weave(g, 0, 0, W, H, 16, '#161b20', '#0b0e11'); g.globalAlpha = 1; },
-    dial: {
-      font: HELV, weight: 800, italic: true, ink: '#eef3f5', big: '#ffffff', red: '#ff3a22', warn: '#c4f221', tick: 'block', logo: '#ffffff', ring: '#c4f221',
-      paint(g, R) { weave(g, -R, -R, 2 * R, 2 * R, R / 22, '#262b30', '#0a0c0e'); const f = g.createRadialGradient(0, 0, R * 0.3, 0, 0, R); f.addColorStop(0, 'rgba(6,8,10,0.75)'); f.addColorStop(0.55, 'rgba(6,8,10,0.15)'); f.addColorStop(1, 'rgba(2,3,4,0.85)'); g.fillStyle = f; g.fillRect(-R, -R, 2 * R, 2 * R); },
-    },
-    needle: 0xc4f221, cap: 0x101215, bezel: [0x34383d, 0.34], light: [0.86, 0.96, 1], glow: 0xcfeaff,
-    bike: { accent: 0xa9d616, glove: 0xa9d616, fork: 0xa9d616, body: 0x5a636b, tank: 0x33393f, housing: 0x101214, hand: 0x1a1c1f, cuff: 0x2b2f34, sleeve: 0x23272b, under: 0x16181b, pads: 0x0f1012, frame: 0xa9d616 }, tint: 0x0a0d10, decal: 0xf2f2ee,
+  brasil: {
+    seria: [[0x0c4a26, 0x08361b, 0xf0b90a, 0x04200f, 0x14181a, 0xf0b90a], [0x0a3a1e, 0xf0b90a, 0x0c2a18, 0x061a0e], [0x07170d, 0xf3f4e0, 0xf6c81a], 0x1a5a32],
+    colorida: [[0xffc400, 0x0a50c8, 0x10a048, 0x08357e, 0x0a50c8, 0x10a048], [0x0a50c8, 0xffc400, 0x0b3c96, 0x10a048], [0xffe173, 0x10264e, 0x0a50c8], 0x10a048],
+    feminina: [[0xe4147c, 0xa80a62, 0x12c8c0, 0x6c063e, 0x12c8c0, 0xffa03c], [0x12b0aa, 0xe4147c, 0xd0106e, 0xffa03c], [0x2c0620, 0xffeef6, 0x26e0d6], 0x12c8c0],
   },
-  heritage: {
-    name: 'Heritage',
-    lcd: { bg: '#d8cdb0', ink: '#231a12', dim: '#6d5f49', line: '#b6a983', accent: '#8e1f12', on: '#fbf3dd', rev: 'ticks' },
-    art() {},
-    dial: {
-      font: GEO, weight: 600, ink: '#2a2018', big: '#1d150e', red: '#a81f10', warn: '#c98b2e', tick: 'line', logo: '#2a2018',
-      paint(g, R) { radial(g, R, [[0, '#f3e8cc'], [0.75, '#eaddbb'], [1, '#c9b78c']]); g.strokeStyle = 'rgba(70,45,20,0.35)'; g.lineWidth = R * 0.006; for (const r of [0.46, 0.475]) { g.beginPath(); g.arc(0, 0, R * r, 0, 7); g.stroke(); } },
-    },
-    needle: 0xa81408, cap: 0x1a1512, bezel: [0xf6f7f8, 0.07], light: [1, 0.74, 0.42], glow: 0xffc070,
-    bike: { accent: 0xd8b468, glove: 0xe0cfa4, fork: 0xc4c7ca, body: 0xddcfa8, tank: 0x16442a, housing: 0x4a2815, hand: 0x7a4322, cuff: 0x5c3018, sleeve: 0x3f2413, under: 0x123520, pads: 0x4a2815, frame: 0xb9bdc0 }, tint: 0x12100a, decal: 0xe9dcb8,
+  italia: {
+    seria: [[0xcc0a0c, 0xb40608, 0xf4f2ec, 0x141414, 0xb40608, 0xc89a3a], [0x1a1a1c, 0xcc0a0c, 0xb80a0c, 0x0e0e10], [0x0e0f11, 0xf6f6f4, 0xff3326], 0x3a3d42],
+    colorida: [[0xff6a08, 0xf25a00, 0x18344c, 0x0c1c2a, 0xe8ecee, 0x18344c], [0x18344c, 0xff6a08, 0xf4f4f0, 0x18344c], [0x0c1a26, 0xfdf4ea, 0xff8424], 0xe8ecee],
+    feminina: [[0x5e0c2c, 0x480820, 0xe8a888, 0x2a0412, 0xe0a084, 0xe8a888], [0x5e0c2c, 0xe8a888, 0x3a0a1e, 0xc07c64], [0x24060f, 0xfbe9e0, 0xf0b092], 0xe8a888],
   },
-  sakura: {
-    name: 'Sakura',
-    lcd: { bg: '#f3e6e2', ink: '#43192d', dim: '#8d5f70', line: '#e0c3c6', accent: '#cf3f70', on: '#fff6f4', rev: 'petals' },
-    art(g, W, H) { blossom(g, W * 0.93, H * 0.10, H * 0.17, 0.3, 0.42); blossom(g, W * 0.80, H * 0.02, H * 0.11, 1, 0.34); petal(g, W * 0.70, H * 0.2, H * 0.06, 0.8, '#f0a3bb', 0.4); },
-    dial: {
-      font: SERIF, weight: 600, ink: '#5a2740', big: '#43192d', red: '#d32f5f', warn: '#efa3b9', tick: 'petal', logo: '#8a3557',
-      paint(g, R) {
-        radial(g, R, [[0, '#fdf4f0'], [0.7, '#f8e6e3'], [1, '#edc9cf']]);
-        blossom(g, -R * 0.24, R * 0.20, R * 0.24, 0.2, 0.85); blossom(g, R * 0.26, R * 0.30, R * 0.17, 0.9, 0.75); blossom(g, R * 0.30, -R * 0.13, R * 0.12, 0.5, 0.6);
-        const q = rnd(5); for (let i = 0; i < 9; i++) { const a = q() * 6.28, r = R * (0.2 + q() * 0.33); petal(g, Math.cos(a) * r, Math.sin(a) * r, R * 0.07, q() * 6, '#f0a3bb', 0.5); }
-      },
-    },
-    needle: 0xc2184f, cap: 0xf0d8d6, bezel: [0xf0b4be, 0.14], light: [1, 0.62, 0.66], glow: 0xffb0c0,
-    bike: { accent: 0xc02a60, glove: 0xd13a70, fork: 0xe08aa4, body: 0xf0cdd2, tank: 0xe58fab, housing: 0x3a1c2a, hand: 0xf0dcd8, cuff: 0xe3a3b6, sleeve: 0xefdfda, under: 0xc85f84, pads: 0xc85f84, frame: 0xd64a7c }, tint: 0x1c0c14, decal: 0xb02c5c,
+  eua: {
+    seria: [[0x0e2450, 0x0a1a3c, 0xd4d8dc, 0x060f24, 0xc4c8cc, 0xe4e8ec], [0x12182a, 0xd4d8dc, 0x101a30, 0x0a0e1a], [0xe9e4d4, 0x101c38, 0x1e4488], 0xf2f4f6],
+    colorida: [[0x0a8c88, 0xf6ecd0, 0xe8402a, 0x06504e, 0xe8ecee, 0xf2f4f4], [0xf6ecd0, 0xe8402a, 0x0a6e6c, 0xe8402a], [0xf6ecd0, 0x0c3c3c, 0xd0321e], 0xf2f4f6],
+    feminina: [[0xc4a8f0, 0xf4eefc, 0x7a2cc0, 0x9a78d0, 0xf0ecf6, 0xb890f0], [0xf4eefc, 0xb890f0, 0xdccaf6, 0x7a2cc0], [0xf0e8fb, 0x32155a, 0x7a2cc0], 0xf0ecfa],
   },
-  aurora: {
-    name: 'Aurora',
-    lcd: { bg: '#0e0b26', ink: '#f1efff', dim: '#a39cd0', line: '#2e2861', accent: '#5fe6d4', on: '#0e0b26', rev: 'glow' },
-    art(g, W, H) { g.globalAlpha = 0.6; curtain(g, W * 0.45, W, H * 0.62, H * 0.6, 'rgba(98,60,200,0.28)', 'rgba(60,215,195,0.20)', 3); g.globalAlpha = 1; },
-    dial: {
-      font: THIN, weight: 500, ink: '#cfc8ff', big: '#ffffff', red: '#ff5fa8', warn: '#a274ff', tick: 'glow', logo: '#ffffff', ring: '#5fe6d4',
-      paint(g, R) { radial(g, R, [[0, '#241a5c'], [0.55, '#130e38'], [1, '#070517']]); curtain(g, -R, R, R * 0.45, R * 1.0, 'rgba(130,80,245,0.42)', 'rgba(70,235,210,0.45)', 2); curtain(g, -R, R, R * 0.05, R * 0.7, 'rgba(60,220,200,0.20)', 'rgba(150,90,255,0.28)', 7); },
-    },
-    needle: 0x7ff5e6, cap: 0x1a1440, bezel: [0x7a58e0, 0.2], light: [0.86, 0.84, 1], glow: 0xa98cff,
-    bike: { accent: 0x22cdb9, glove: 0x22cdb9, fork: 0x2cc9b8, body: 0x5a38d0, tank: 0x4526b4, housing: 0x110d28, hand: 0x2c1c70, cuff: 0x1a7f86, sleeve: 0x1c1450, under: 0x1b1250, pads: 0x130e34, frame: 0x22cdb9 }, tint: 0x100a26, decal: 0xe8e4ff,
+  noruega: {
+    seria: [[0x8adcf2, 0x5a6a74, 0x0a6c94, 0x26323a, 0xb4c0c8, 0x8adcf2], [0x2a363e, 0x8adcf2, 0x3e4c56, 0x1a2228], [0x0a1a22, 0xeafaff, 0x7ae2fc], 0xa8dcea],
+    colorida: [[0x2cf09a, 0x141a48, 0xf02cb0, 0x0c1030, 0x2cf09a, 0xf02cb0], [0x141a48, 0x2cf09a, 0x1c2464, 0xf02cb0], [0x080c26, 0xecfff6, 0x3cf8a4], 0x2cf09a],
+    feminina: [[0xffb48e, 0xffe6d2, 0x1a9e98, 0xe08a68, 0xfff0e4, 0x1a9e98], [0xffe6d2, 0x1a9e98, 0xffcfb4, 0xe08a68], [0xffeee2, 0x4a2418, 0x0e7e7a], 0xffc4a4],
   },
-  perola: {
-    name: 'Pérola',
-    lcd: { bg: '#ece3d8', ink: '#3d2c27', dim: '#8a7468', line: '#d3c3b4', accent: '#a9583f', on: '#fff8f0', rev: 'ticks' },
-    art() {},
-    dial: {
-      font: DIDONE, weight: 600, ink: '#6d4a3e', big: '#3d2c27', red: '#b3392c', warn: '#cf9a80', tick: 'baton', logo: '#6d4a3e',
-      paint(g, R) { // mother-of-pearl: overlapping pale tints
-        radial(g, R, [[0, '#fffaf4'], [0.7, '#f3e8dc'], [1, '#d9c4b2']]);
-        const q = rnd(23), tint = ['#dfeef0', '#f6dfe4', '#f8efd6', '#e6e0f2'];
-        for (let i = 0; i < 70; i++) { const x = (q() - 0.5) * 1.9 * R, y = (q() - 0.5) * 1.9 * R, s = R * (0.12 + q() * 0.26), f = g.createRadialGradient(x, y, 0, x, y, s); f.addColorStop(0, tint[i & 3]); f.addColorStop(1, 'rgba(255,255,255,0)'); g.globalAlpha = 0.5; g.fillStyle = f; g.fillRect(x - s, y - s, 2 * s, 2 * s); }
-        g.globalAlpha = 1; g.strokeStyle = 'rgba(169,88,63,0.45)'; g.lineWidth = R * 0.005; g.beginPath(); g.arc(0, 0, R * 0.46, 0, 7); g.stroke();
-      },
-    },
-    needle: 0xa8452e, cap: 0xc58a72, bezel: [0xe6a88e, 0.10], light: [1, 0.80, 0.62], glow: 0xffd0a8,
-    bike: { accent: 0xb06a50, glove: 0xb06a50, fork: 0xc98f78, body: 0xf0e6d8, tank: 0xeadfd0, housing: 0x362a26, hand: 0xd8c0a8, cuff: 0xb88a74, sleeve: 0xe6d8c8, under: 0xc9a48c, pads: 0xa8745e, frame: 0xc98f78 }, tint: 0x140f0c, decal: 0x9a5640,
+  russia: {
+    seria: [[0xf2f4f6, 0xb0b6bc, 0x3a4046, 0x565c62, 0x8a9096, 0x3a4046], [0x4a5056, 0xe4e8ea, 0xc4cace, 0x2a2e32], [0xe6eaec, 0x1a1e22, 0xb41e14], 0xc4cace],
+    colorida: [[0x1c50e0, 0xf6f8fc, 0xe01c1c, 0x0e2c84, 0xf6f8fc, 0xe01c1c], [0xf6f8fc, 0x1c50e0, 0x163eb0, 0xe01c1c], [0xf4f7fd, 0x0e2466, 0xd41818], 0x1c50e0],
+    feminina: [[0xe0b860, 0xfbf4e2, 0xa80e4c, 0xa88238, 0xe8c878, 0xa80e4c], [0xfbf4e2, 0xe0b860, 0xa80e4c, 0xa88238], [0xfbf3df, 0x40240a, 0xa80e4c], 0xe8c878],
   },
 };
-export const themeOf = (state) => THEMES[state.options?.tema] || THEMES.samurai;
+const cache = new Map();
+function make(id, skin) {
+  const s = STYLE[id], [[body, tank, accent, under, frame, fork], [hand, cuff, sleeve, pads], [bg, ink, act], bezel] = PAINT[id][skin], pale = lum(bg) > 0.5;
+  const p = { bg, ink, accent: act, b: body, t: tank, hi: blend(bg, pale ? 0xffffff : ink, pale ? 0.5 : 0.10), lo: pale ? blend(bg, 0x000000, 0.14) : blend(bg, 0x000000, 0.55) }, housing = blend(blend(tank, body, 0.3), 0x0a0a0c, 0.86);
+  return {
+    id, skin, pale, colors: [body, tank, accent],
+    lcd: { bg: css(bg), ink: css(ink), dim: css(blend(ink, bg, 0.34)), line: css(blend(ink, bg, 0.80)), accent: css(act), on: lum(act) > 0.52 ? '#0c0c0e' : '#ffffff', rev: s.rev },
+    art: (g, W, H) => s.art(g, W, H, p),
+    dial: { font: s.font, weight: s.weight, italic: s.italic, ink: css(ink), big: css(ink), red: pale ? '#b81c12' : '#ff4030', warn: css(act), tick: s.tick, logo: css(ink), ring: css(act), paint: (g, R) => s.paint(g, R, p) },
+    needle: pale ? 0xb81408 : blend(act, 0xffffff, 0.15), cap: pale ? 0x1a1a1c : blend(bg, 0x000000, 0.3), bezel: [bezel, id === 'eua' ? 0.06 : 0.2], light: rgb(blend(act, 0xffffff, 0.65)).map((v) => v / 255), glow: blend(act, 0xffffff, 0.45),
+    bike: { accent, glove: accent, fork, body, tank, housing, hand, cuff, sleeve, under, pads, frame }, tint: 0x0b0d10, decal: lum(tank) > 0.45 ? 0x1a1c20 : 0xf4f1e8,
+  };
+}
+/** Theme of a machine in one paint. Unknown ids fall back, so an old save never breaks the panel. */
+export function themeFor(id, skin) {
+  if (!PAINT[id]) id = 'japao'; if (!PAINT[id][skin]) skin = 'seria'; const k = `${id}.${skin}`;
+  if (!cache.has(k)) cache.set(k, make(id, skin)); return cache.get(k);
+}
+export const themeOf = (state) => themeFor(state.options?.tema, state.options?.pintura);
 
 // Accent colours live in a uniform table indexed by a vertex attribute: changing theme never rebuilds or recompiles.
 export const slotUniform = { value: Array.from({ length: 14 }, () => new THREE.Vector3(1, 1, 1)) };

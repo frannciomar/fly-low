@@ -4,6 +4,7 @@ import * as THREE from 'three';
 import { GAME_NAME } from '../config.js';
 import { lerp, smooth, lathe, plate, roundRectPts, Batch } from './geo.js';
 import { SLOT, themeOf } from './themes.js';
+import { D } from './designs.js';
 
 const DEG = Math.PI / 180;
 const VMAX_DIAL = 450, REV_MAX = 15;
@@ -17,6 +18,9 @@ const SPEED = { max: VMAX_DIAL, minor: 5, mid: 10, major: 50, red: 400, warn: 35
 const REVS = { max: REV_MAX, minor: 0.5, mid: 1, major: 3, red: 13, warn: 12, big: [0, 3, 6, 9, 12, 15], small: [], sizes: [0.34, 0], radii: [0.60, 0], tach: true };
 
 const BAR = { max: 2.5, minor: 0.25, mid: 0.5, major: 1, red: 2.2, warn: 2, big: [0, 1, 2], small: [], sizes: [0.46, 0], radii: [0.58, 0], tach: true, lines: ['boost', 'bar'] }; // supercharger pressure
+// electric machine: power and charge take the place of revs and boost
+const WATT = { max: 300, minor: 10, mid: 50, major: 100, red: 250, warn: 200, big: [0, 100, 200, 300], small: [], sizes: [0.30, 0], radii: [0.60, 0], tach: true, lines: ['kW', ''] };
+const CHARGE = { max: 100, minor: 10, mid: 25, major: 50, red: 1e3, warn: 1e3, big: [0, 50, 100], small: [], sizes: [0.40, 0], radii: [0.56, 0], tach: true, lines: ['%', 'bat'] };
 
 function paintDial(c, d, D) {
   const g = c.getContext('2d'), R = c.width / 2, at = (v) => (A0 - SWEEP * v / d.max) * DEG;
@@ -24,7 +28,7 @@ function paintDial(c, d, D) {
   D.paint(g, R); g.globalAlpha = 1;
   const arc = (a, b, r, w, col) => { g.strokeStyle = col; g.lineWidth = w * R; g.lineCap = 'butt'; g.beginPath(); g.arc(0, 0, r * R, -at(a), -at(b)); g.stroke(); };
   if (D.tick === 'glow') { g.shadowBlur = R * 0.05; g.shadowColor = D.ring; }
-  arc(d.warn, d.red, 0.955, 0.035, D.warn); arc(d.red, d.max, 0.94, 0.07, D.red); arc(0, d.max, 0.984, 0.010, D.ring || D.ink);
+  if (d.warn < d.max) { arc(d.warn, d.red, 0.955, 0.035, D.warn); arc(d.red, d.max, 0.94, 0.07, D.red); } arc(0, d.max, 0.984, 0.010, D.ring || D.ink);
   g.shadowBlur = 0;
   for (let v = 0; v <= d.max + 1e-6; v += d.minor) {
     const is = (n) => Math.abs(v / n - Math.round(v / n)) < 1e-6, k = is(d.major) ? 2 : is(d.mid) ? 1 : 0, col = v >= d.red ? '#ffffff' : k === 2 ? D.big : D.ink;
@@ -57,17 +61,27 @@ function reflectionTexture() { // soft sky crescent caught by the domed glass
 
 const bezel = (r, out) => [[r - 0.004, 0.001], [r, 0.010], [r + (out - r) * 0.18, 0.0155], [r + (out - r) * 0.42, 0.0185], [r + (out - r) * 0.68, 0.0170], [r + (out - r) * 0.90, 0.0115], [out, 0.004], [out, -0.006]];
 
+const places = () => [SPEEDO, { ...TACH, at: [...D.dials.tach, -0.016] }, { ...BOOST, at: [...D.dials.boost, -0.016] }];
+/** One shell round the three dials and the display. sides = corners per dial: few give a faceted case. */
+function shell() {
+  const n = D.dials.sides, pts = [[-0.158, -0.272], [0.158, -0.272], [-0.170, -0.255], [0.170, -0.255]];
+  for (const { out, at } of places()) for (let i = 0; i < n; i++) { const a = (i + 0.5) / n * Math.PI * 2, r = (out + 0.010) / Math.cos(Math.PI / n); pts.push([at[0] + Math.cos(a) * r, at[1] + Math.sin(a) * r]); }
+  pts.sort((a, b) => a[0] - b[0] || a[1] - b[1]); const cross = (o, a, b) => (a[0] - o[0]) * (b[1] - o[1]) - (a[1] - o[1]) * (b[0] - o[0]);
+  const run = (list) => { const h = []; for (const p of list) { while (h.length > 1 && cross(h[h.length - 2], h[h.length - 1], p) <= 1e-7) h.pop(); h.push(p); } h.pop(); return h; };
+  return [...run(pts), ...run(pts.reverse())];
+}
+
 /** Static metal and plastic, in pod space (origin = speedometer hub, facing +Z). */
 function buildBody(b) {
   const housing = { slot: SLOT.housing };
-  for (const { r, out, at = [0, 0, 0] } of [SPEEDO, TACH, BOOST]) {
+  for (const { r, out, at } of places()) {
     const p = { p: at };
     b.add('chrome', lathe(bezel(r, out), 72, 1.2), p, { slot: SLOT.bezel });
     b.add('satin', lathe([[out + 0.003, 0.002], [out + 0.004, -0.004], [out + 0.001, -0.020], [out * 0.80, -0.050], [out * 0.45, -0.062], [0, -0.062]], 56), p, housing);
   }
   // one shell holds the three dials and the display
   const half = [[0.138, -0.276], [0.168, -0.256], [0.177, -0.166], [0.238, -0.150], [0.284, -0.112], [0.288, -0.052], [0.260, -0.004], [0.196, 0.024], [0.145, 0.135]];
-  b.add('satin', plate([...half, ...half.slice().reverse().map(([x, y]) => [-x - (y > -0.155 && y < 0.02 ? 0.030 : 0), y])], 0.040, { spline: false, bevel: 0.009, tess: 0.05 }), { p: [0, 0, -0.082] }, housing);
+  b.add('satin', plate(D.dials.sides ? shell() : D.id === 'japao' ? [...half, ...half.slice().reverse().map(([x, y]) => [-x - (y > -0.155 && y < 0.02 ? 0.030 : 0), y])] : [...half.map(([x, y]) => [x + (y > -0.155 && y < 0.03 ? 0.034 : 0), y + (y > -0.02 && y < 0.03 ? 0.028 : 0)]), ...half.slice().reverse().map(([x, y]) => [-x, y])], 0.040, { spline: false, bevel: 0.009, tess: 0.05 }), { p: [0, 0, -0.082] }, housing);
 }
 
 function needleGeometry(len, w, tail) {
@@ -99,9 +113,9 @@ export function createGauges(ctx, mats, lcdMat) {
     const glass = lathe([[r + 0.001, 0.0085], [r * 0.85, 0.0125], [r * 0.6, 0.0150], [r * 0.3, 0.0163], [0, 0.0167]], 48), p = glass.attributes.position, uv = glass.attributes.uv;
     for (let k = 0; k < p.count; k++) uv.setXY(k, p.getX(k) / r / 2 + 0.5, p.getY(k) / r / 2 + 0.5);
     mesh(glass, glassMat, d, 0, 4);
-    dials[key] = { needle, shadow, a: 0, v: 0 };
+    dials[key] = { node: d, needle, shadow, a: 0, v: 0 };
   });
-  mesh(lathe([[0.0062, -0.034], [0.0062, 0.002], [0.0046, 0.0042], [0, 0.0050]], 20), lampMat, pod).position.set(-0.1725, 0.046, -0.010); // shift lamp
+  const lamp = mesh(lathe([[0.0062, -0.034], [0.0062, 0.002], [0.0046, 0.0042], [0, 0.0050]], 20), lampMat, pod); // shift lamp
 
   const lcd = new THREE.Group(), fb = new Batch(); lcd.name = 'lcd'; pod.add(lcd);
   fb.add('satin', plate(roundRectPts(LCD_W + 0.022, LCD_H + 0.022, 0.012, 6), 0.007, { spline: false, bevel: 0.0025 }), { p: [0, 0, -0.0078] }, 0x0b0c0e);
@@ -120,14 +134,15 @@ export function createGauges(ctx, mats, lcdMat) {
   return {
     pod, tft, dials, materials: [...faces, needleMat, capMat, glassMat], menuZ: LCD_Z, face: maps[0].image,
     get lcdY() { return lcd.position.y; }, get visible() { return lerp(LCD_STRIP, 1, Math.max(0, open)); },
-    buildBody(meshMats) { const b = new Batch(); buildBody(b); const g = new THREE.Group(), out = b.build(g, meshMats); pod.children.filter((c) => c.userData.body).forEach((c) => pod.remove(c)); g.userData.body = true; pod.add(g); return out; },
+    buildBody(meshMats) { ['speed', 'tach', 'boost'].forEach((k, i) => dials[k].node.position.set(...places()[i].at)); lamp.position.set(...D.dials.lamp, -0.010); lamp.visible = !D.electric;
+      const b = new Batch(); buildBody(b); const g = new THREE.Group(), out = b.build(g, meshMats); pod.children.filter((c) => c.userData.body).forEach((c) => pod.remove(c)); g.userData.body = true; pod.add(g); return out; },
     setOpen(o) { // 0 strip, 1 full screen
       if (o === open) return; open = o;
       lcd.position.set(0, lerp(LCD_RIDE_Y, LCD_MENU_Y, o), LCD_Z); lcd.scale.y = lerp(LCD_STRIP, 1, o);
     },
     setTheme() {
       theme = themeOf(ctx.state);
-      paintDial(maps[0].image, SPEED, theme.dial); paintDial(maps[1].image, REVS, theme.dial); paintDial(maps[2].image, BAR, theme.dial); maps.forEach((m) => { m.needsUpdate = true; });
+      paintDial(maps[0].image, SPEED, theme.dial); paintDial(maps[1].image, D.electric ? WATT : REVS, theme.dial); paintDial(maps[2].image, D.electric ? CHARGE : BAR, theme.dial); maps.forEach((m) => { m.needsUpdate = true; });
       needleMat.color.set(theme.needle); needleMat.emissive.set(theme.needle); capMat.color.set(theme.cap);
     },
     update(dt, simDt) {
@@ -138,11 +153,11 @@ export function createGauges(ctx, mats, lcdMat) {
         return;
       }
       const wide = sweep < 1.15 && on ? smooth(0, 0.42, sweep) * (1 - smooth(0.52, 1.0, sweep)) : 0, h = sweep < 1.15 || !on ? dt : simDt;
-      const sp = on ? st.speed * 3.6 / VMAX_DIAL : 0, rv = on ? st.rpm * 14.4 / REV_MAX : 0;
-      if (st.gear !== gear) { if (st.phase === 'riding') dials.tach.v += st.gear > gear ? 3.2 : 4.5; gear = st.gear; } // the revs flick as the gear goes in
+      const sp = on ? st.speed * 3.6 / VMAX_DIAL : 0, rv = !on ? 0 : D.electric ? Math.max(0, ctx.kw || 0) / WATT.max : st.rpm * 14.4 / REV_MAX;
+      if (st.gear !== gear) { if (st.phase === 'riding' && !D.electric) dials.tach.v += st.gear > gear ? 3.2 : 4.5; gear = st.gear; } // the revs flick as the gear goes in
       drive(dials.speed, Math.max(wide, sp), h, wide > 0 ? 34 : 13, 0.52);
       drive(dials.tach, Math.max(wide, rv), h, wide > 0 ? 38 : 24, 0.42);
-      drive(dials.boost, Math.max(wide, Math.max(0, ctx.boost || 0) / BAR.max), h, wide > 0 ? 30 : 16, 0.5);
+      drive(dials.boost, Math.max(wide, D.electric ? (on ? (ctx.battery || 90) / 100 : 0) : Math.max(0, ctx.boost || 0) / BAR.max), h, wide > 0 ? 30 : 16, 0.5);
       if (!pod.visible) return;
       const buzz = Math.sin(t * 167) * 0.6 + Math.sin(t * 109 + 1.3) * 0.4, wander = Math.sin(t * 17.3) * Math.sin(t * 6.1), top = smooth(0.62, 1, k);
       show(dials.speed, on ? top * (0.0036 * buzz + 0.0040 * wander) + 0.0004 * buzz : 0);

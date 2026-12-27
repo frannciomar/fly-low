@@ -9,6 +9,8 @@ import { createBakery } from './bakery.js';
 import { createTracker } from './tracker.js';
 import { createMixer } from './mixer.js';
 import { SIREN } from './traffic-dsp.js';
+import { BIKES, BIKE_LIST } from './engine-dsp.js';
+import { MASCOT } from './sounds-power.js';
 
 const VMAX = 117, CRANK = 0.5; // seconds of starter motor before the engine catches
 const WHEELBASE = 1.45;
@@ -38,6 +40,11 @@ const SCORE = [['crashHit', 0, 1.3], ['crashMetal', 0.04, 0.8], ['crashCar', 0.1
 const SCORE_K = CRASH.black / 5.2;
 // needed on every ride, in this order; anything else is rendered when a place or the weather first calls for it
 const FIRST = ['windLow', 'windBody', 'asphalt', 'shift', 'click', 'crashHit', 'windHiss', 'visor', 'seam', 'pink', 'rumble', 'gravel', 'crashMetal', 'crashCar', 'crashGlass', 'crashRise', 'under', 'slowIn', 'heart', 'slowOut', 'scrub', 'irOpen'];
+
+// weapon of each mascot -> [launch, impact, volume of the impact]
+const WEAPON = { corte: ['goCorte', 'hitCorte', 1], grito: ['goGrito', 'hitGrito', 1], raio: ['goRaio', 'hitRaio', 1.25], garra: ['goGarra', 'hitGarra', 1.05], gelo: ['goGelo', 'hitGelo', 1], missil: ['goMissil', 'hitMissil', 1.2] };
+const VOICE = { grou: 1.7, arara: 0.95, falcao: 1.45, aguia: 0.9, corvo: 2.8, coruja: 2.1 }; // low voices need more to clear the wind at 400 km/h
+const PREVIEW = 1.7; // seconds of engine when a bike is picked in the menu with the engine off
 
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const lerp = (a, b, t) => a + (b - a) * t;
@@ -143,7 +150,7 @@ export function create(ctx) {
     m = createMixer(ac, { mobile: !!ctx.quality?.mobile, impulse });
     const loop = (name, dest, tc, keep) => new Layer(name, dest, tc, keep);
     const P = (p, v, tc) => new Param(p, v, tc);
-    const lean = panner(m.airBus);
+    const lean = panner(m.airBus), wing = panner(m.world);
     // wind: baked turbulence through filters that open with speed
     const fBody = m.filter('peaking', 420, 0.8, lean.node, 5), fHiss = m.filter('highpass', 1500, 0.5, lean.node);
     const howl = m.gain(0, m.airBus), moan = m.gain(0, lean.node);
@@ -163,13 +170,15 @@ export function create(ctx) {
       asphalt: loop('asphalt', fTyre), tyreF: P(fTyre.frequency, 700, 0.12), wetRoad: loop('wetRoad', fWet, 0.06), wetF: P(fWet.frequency, 14000, 0.1),
       gravel: loop('gravel', m.road, 0.05), rumble: loop('rumble', m.road, 0.03), scrub: loop('scrub', m.road, 0.06),
       rainAir: loop('rainAir', m.road, 0.5, false), rainRoad: loop('rainRoad', m.road, 0.3, false), dropsLight: loop('dropsLight', m.airBus, 0.4, false), dropsHeavy: loop('dropsHeavy', m.airBus, 0.4, false),
+      wings: loop('wings', wing.node, 0.25), wingP: P(wing.pan, 0, 0.25),
       heart: loop('heart', m.pre, 0.12), slowA: loop('dropsSlow', m.pre, 0.35), slowB: loop('dropsSlow', m.pre, 0.35),
     };
     for (const n of ['birds', 'birdsBR', 'birdsJP', 'gulls', 'sea', 'city', 'insects', 'cicadas', 'frogs', 'bells']) g[n] = loop(n, m.ambience, 0.6, false);
   }
 
+  const bikeNow = () => Math.max(0, BIKE_LIST.indexOf(ctx.state.options?.tema));
   async function buildEngine() {
-    const useLoops = () => createLoopEngine(ac, (d, dest) => startBuffer(toBuffer(d), dest), () => new Promise((r) => setTimeout(r, 4)));
+    const useLoops = () => createLoopEngine(ac, (d, dest) => startBuffer(toBuffer(d), dest), () => new Promise((r) => setTimeout(r, 4)), bikeNow());
     let worklet = true;
     try {
       engine = await createWorkletEngine(ac);
@@ -225,12 +234,16 @@ export function create(ctx) {
 
   let clock = 0, tape = 1, lastProtest = -9;
   events.on('nearMiss', () => { if (clock - lastProtest > 5 && Math.random() < 0.3) { lastProtest = clock; tracker.protest(); } });
+  events.on('option', (e) => {
+    if (e?.key !== 'tema' || !e.dir) return;
+    if (ctx.state.phase === 'idle') preview = PREVIEW; // let the new engine speak
+  });
   events.on('option', (e) => e?.dir && shot('click', m?.pre, 0.5, 0.97 + Math.random() * 0.06)); // thumb switch on the bar
   events.on('quality', () => shot('click', m?.pre, 0.5, 0.9));
   events.on('slowmo', (on) => shot(on ? 'slowIn' : 'slowOut', m?.pre, on ? 1.1 : 0.8));
   events.on('crash', (e) => {
     if (!g) return;
-    dead = true; cue = 0; endRpm = Math.max(drive.rpm, 5200);
+    dead = true; cue = 0; endRpm = Math.max(drive.rpm, lerp(P.idle, P.max, 0.32));
     g.worldP.tc = 0.035; g.worldP.set(0); // everything else is gone behind the impact
     g.crashP.set(1);
     front = !/side|offroad/.test(e?.cause || '');
@@ -265,7 +278,8 @@ export function create(ctx) {
   events.on('lightning', thunder);
   // a pursuer hits the traffic: e = { kind: 'moto' | 'car', distance (m, positive = behind), side }
   events.on('policeDown', (e = {}) => {
-    if (!g || ac.state !== 'running' || dead) return;
+    if (!g || ac.state !== 'running' || dead || clock - lastKill < 0.2) return; // the weapon has already spoken for this one
+    lastDown = clock;
     const s = tracker.wrecked(e.kind, Math.abs(e.distance || 0)), d = Math.max(2, Number.isFinite(e.distance) ? Math.abs(e.distance) : s ? Math.abs(s.z) : 20);
     const b = buffer(e.kind === 'moto' ? 'wreckMoto' : 'wreckCar');
     if (!b) return;
@@ -279,9 +293,56 @@ export function create(ctx) {
     m.thunderDuck(at, 0.45 / (1 + d / 60));
   });
 
+  // ---- arcade power ----
+  // A sound at a place in the scene (the rider sits at rig.position, ahead is -z): direction, distance, then left behind.
+  let lastKill = -9, lastDown = -9, lastCall = -9, songDue = 0, side = 1, verse = 0, loud = 0;
+  const lastAt = {};
+  function shotAt(name, x, z, vol, duck) {
+    if (!g || ac.state !== 'running' || dead) return;
+    const since = clock - (lastAt[name] ?? -9), b = buffer(name);
+    if (!b || since < 0.06 || loud >= 5) return; // a row of cars going up is one event, not ten
+    lastAt[name] = clock;
+    const dx = (Number.isFinite(x) ? x : 0) - (ctx.rig?.position.x || 0), dz = Number.isFinite(z) ? z : -20, d = Math.hypot(dx, dz);
+    const pan = panner(m.traffic), air = m.filter('lowpass', clamp(17000 / (1 + d / 45), 1400, 17000), 0.5, pan.node);
+    const v = m.gain(vol * (since < 0.5 ? 0.65 : 1) / (1 + d / 45), air), src = ac.createBufferSource();
+    if (pan.pan) { const p = clamp(dx / (Math.abs(dz) * 0.5 + 3), -0.85, 0.85); pan.pan.value = p; pan.pan.setTargetAtTime(p * 0.3, ac.currentTime + 0.35, 0.8); }
+    src.buffer = b; src.playbackRate.value = (0.94 + Math.random() * 0.12) * (0.35 + 0.65 * tape); src.connect(v);
+    loud++;
+    src.onended = () => { loud--; v.disconnect(); air.disconnect(); pan.node.disconnect(); };
+    const at = ac.currentTime + Math.min(0.22, d / 343); src.start(at);
+    if (duck) m.thunderDuck(at, duck / (1 + d / 90));
+  }
+  // the bird speaks: always its own species, on the side where it flies
+  function sing(e = {}) {
+    const id = MASCOT[e.bike] ? e.bike : ctx.state.options?.tema, s = +e.side;
+    if (Number.isFinite(s) && s) side = Math.sign(s);
+    songDue = 0;
+    if (!g || ac.state !== 'running' || dead || clock - lastCall < 1.1) return;
+    const b = buffer((MASCOT[id] || 'grou') + (verse & 1)) || buffers[(MASCOT[id] || 'grou') + (verse ^ 1) % 2];
+    if (!b) return;
+    lastCall = clock; verse ^= 1;
+    const pan = panner(m.world), fast = clamp((ctx.state.speed || 0) / 90, 0.3, 1), v = m.gain(2.8 * VOICE[MASCOT[id] || 'grou'] * fast, pan.node), src = ac.createBufferSource();
+    if (pan.pan) pan.pan.value = side * 0.6;
+    src.buffer = b; src.playbackRate.value = (0.97 + Math.random() * 0.06) * (0.4 + 0.6 * tape); src.connect(v);
+    src.onended = () => { v.disconnect(); pan.node.disconnect(); };
+    src.start();
+    m.thunderDuck(ac.currentTime, 0.3 * fast);
+  }
+  events.on('mascotCall', sing);
+  events.on('strike', (e = {}) => { const w = WEAPON[e.kind]; if (w) shotAt(w[0], g ? (ctx.rig?.position.x || 0) + side * 1.5 : 0, -3, 2.6, 0.12); });
+  events.on('destroyed', (e = {}) => {
+    const w = WEAPON[e.kind];
+    if (e.police && clock - lastDown > 0.2) { lastKill = clock; tracker.wrecked('', Math.abs(e.z || 0)); }
+    if (w) shotAt(w[1], e.x, e.z, 5.5 * w[2], e.kind === 'raio' ? 0.9 : 0.7); else shotAt('wreckCar', e.x, e.z, 4, 0.4);
+  });
+  events.on('powerOn', () => { shot('powerOn', m?.world, 2.2, tape, 0, true); songDue = 0.35; }); // unless the mascot module calls first
+  events.on('powerOff', () => { shot('powerOff', m?.world, 1.3, tape); songDue = 0; });
+  events.on('unlock', (e = {}) => { shot('unlock', m?.world, 2, 1, 0, true); if (e.type === 'mascot') { side = 1; songDue = 0.9; } });
+
   // ---- per-frame control ----
   const mix = { ...NONE };
-  const drive = { rpm: 1250, load: 0, ignition: 0, crackle: 0, starter: 0, limiter: 0, brake: 0, tape: 1, level: 0 };
+  let preview = 0, P = BIKES[BIKE_LIST[0]];
+  const drive = { bike: 0, rpm: 1250, load: 0, ignition: 0, crackle: 0, starter: 0, limiter: 0, brake: 0, tape: 1, level: 0 };
   let front = true, over = false, lastS = 0;
   let dead = false, cue = 0, force = 1, endRpm = 9000, slowT = 0, mixT = 0, slope = 0, gear = 1, wasThrottle = false, cutT = 0, blipT = 0, crackle = 0, launch = 0, settle = 0, prevRpm = 0, gust = 0, gustTo = 0, gustT = 0;
   let squall = 0, squallTo = 0, squallT = 0, splash = 0, stageStorm = 0, room = 'irOpen', roof = 0, roofTo = 0, hit = 0, bridge = false, seamAt = 90, prevV = 0, accel = 0, siren = SIREN.wail;
@@ -302,6 +363,11 @@ export function create(ctx) {
     stageStorm = lerp(r.stage.weather?.storm || 0, r.next.weather?.storm || 0, r.blend);
     siren = SIRENS[r.stage.country] || SIREN.wail;
     if (ctx.police.active) { buffer('wreckMoto'); buffer('wreckCar'); }
+    const pw = ctx.power || ctx.state.power;
+    if (pw && ctx.state.options?.modo !== 'normal' && ctx.state.phase === 'riding') { // everything this bike's mascot can say or do
+      const w = WEAPON[pw.kind], b = MASCOT[pw.bike];
+      for (const n of [w?.[0], w?.[1], b && b + 0, b && b + 1, 'powerOn', 'powerOff', 'wings']) if (n) buffer(n);
+    }
     if ((ctx.weather.storm ?? stageStorm) > 0.05) for (const n of ['thunderA', 'crack', 'thunderNear', 'thunderB']) buffer(n); // ready before the first bolt
   }
 
@@ -315,7 +381,7 @@ export function create(ctx) {
     const black = t >= 5.2;
     // the engine is dragged down with time itself, still firing, then chokes
     const fall = Math.min(1, t / 3.4);
-    drive.rpm = lerp(endRpm, 900, fall * fall * (3 - 2 * fall)); drive.load = Math.max(0, 0.9 - t * 0.6);
+    drive.rpm = lerp(endRpm, P.idle * 0.7, fall * fall * (3 - 2 * fall)); drive.load = Math.max(0, 0.9 - t * 0.6);
     drive.ignition = t < 2.9 ? 1 : 0; drive.crackle = t > 0.3 && t < 2.9 ? 0.7 : 0; drive.starter = drive.limiter = drive.brake = 0;
     drive.tape = 0.2 + 0.8 * Math.exp(-t * 3.2);
     drive.level = t < 3.7 ? 1 : 0;
@@ -359,9 +425,12 @@ export function create(ctx) {
     hit *= Math.exp(-simDt * 4.5);
     const outside = 1 - roof;
 
-    // -- engine --
+    // -- engine: another bike, another machine --
+    drive.bike = bikeNow(); P = BIKES[BIKE_LIST[drive.bike]];
+    const volts = !!P.electric; // one speed: pitch follows the road, nothing to shift
     const on = riding || (starting && st.phaseT > CRANK);
     const th = st.throttle && on;
+    if (volts) { gear = st.gear; cutT = blipT = 0; }
     if (gear !== st.gear) {
       if (riding && st.gear > gear) { if (cutT <= -0.25) { cutT = 0.07; if (st.throttle) crackle = Math.max(crackle, 0.75); shot('shift', m.world, 0.45, tape); } }
       else if (riding && st.gear < gear && !(th && accel > 0)) { blipT = 0.13; shot('shift', m.world, 0.3, 0.92 * tape); }
@@ -374,18 +443,23 @@ export function create(ctx) {
     wasThrottle = th;
     // the clutch slips off the line, so the launch screams before the bike catches up with its revs
     launch += ((th && riding && st.gear === 1 ? 0.46 : 0) - launch) * Math.min(1, realDt * (th ? 9 : 5));
-    const r = Math.max(st.rpm, launch);
+    const r = volts ? (riding ? 0.18 + 0.8 * clamp(v / VMAX, 0, 1) + launch * 0.12 : st.rpm * 0.5) : Math.max(st.rpm, launch);
     settle = clamp(settle + (Math.abs(r - prevRpm) < 0.0025 ? realDt / 14 : -realDt / 1.2), 0, 1);
     prevRpm = r;
-    drive.rpm = starting && !on ? 260 : on ? 1250 + clamp((r - 0.18) / 0.8, 0, 1) * 12900 * (1 + gust * 0.004) : 260; // headwind keeps the note alive
+    drive.rpm = starting && !on ? 260 : on ? P.idle + clamp((r - 0.18) / 0.8, 0, 1) * (P.max - P.idle) * (1 + gust * 0.004) : 260; // headwind keeps the note alive
     drive.load = th ? clamp(0.88 + slope * 1.2 - settle * 0.16, 0.5, 1) : blipT > 0 ? 0.55 : starting && on && st.phaseT < 0.85 ? 0.6 : 0;
     drive.ignition = on && cutT <= 0 ? 1 : 0;
     drive.crackle = crackle < 0.02 ? 0 : crackle;
     drive.starter = starting && !on ? 1 : 0;
-    drive.limiter = th && st.gear < 6 && r > 0.955 ? 1 : 0;
+    drive.limiter = !volts && th && st.gear < 6 && r > 0.955 ? 1 : 0;
     drive.brake = riding && !th && blipT <= 0 ? clamp((-accel - 1.5) / 8, 0, 1) * clamp((r - 0.2) * 4, 0, 1) : 0;
     drive.tape = lerp(1, 0.3, slow); // a deep, slow purr
     drive.level = on || starting ? 1 : 0;
+    if (preview > 0) { // a stab of throttle for whoever is choosing
+      preview = on || starting || dead ? 0 : preview - realDt;
+      const t = PREVIEW - preview, u = t < 0.42 ? Math.sin(t / 0.42 * 1.57) : Math.exp(-(t - 0.42) * 3.2);
+      if (preview > 0) { drive.rpm = lerp(P.idle, P.max, 0.62 * u); drive.load = t < 0.4 ? 0.85 : 0; drive.ignition = 1; drive.starter = 0; drive.crackle = t > 0.42 ? Math.exp(-(t - 0.42) * 2) : 0; drive.level = preview > 0.25 ? 1 : 0; drive.brake = 0; }
+    }
     if (dead) crashFrame(st.phaseT / SCORE_K);
     if (engine) engine.set(drive);
     g.engineP.set(0.5 * (1 - 0.3 * settle) * (1 - 0.12 * k2) * (1 - 0.2 * slow - 0.42 * rest) * (1 + 0.9 * clamp(1 - r * 3, 0, 1))); // rests the ear on long flat-out stretches, lifts the idle
@@ -463,6 +537,11 @@ export function create(ctx) {
     if (cars) { const msg = tracker.update(simDt, realDt, siren); msg[0] = tape; msg[1] = dead || st.phase === 'crash' ? 0 : 3.4 * chase; cars.set(msg); }
     const by = tracker.near.pass;
     g.duckE.set(1 - 0.6 * by); g.duckA.set(1 - 0.55 * by); // room for whoever goes past
+
+    // -- mascot: four wing beats a second beside the shoulder, clearer once it goes to work --
+    const pw = ctx.power || st.power, flying = pw && pw.ready && riding ? 1 : 0;
+    g.wings.set(flying * (pw.active ? 1.3 : 0.55), realDt); g.wings.rate((pw?.active ? 1.35 : 1.05) * (0.45 + 0.55 * tape)); g.wingP.set(side * 0.55);
+    if (songDue > 0 && (songDue -= realDt) <= 0) sing({ bike: pw?.bike });
 
     // -- space --
     m.space(roof > 0.05 ? 'irTunnel' : room, on ? (roof > 0.05 ? 1.4 * roof : ctx.quality?.mobile && room === 'irOpen' ? 0 : mix.wet * (1 + 0.7 * slow)) : 0, realDt); // unplugged with the engine off

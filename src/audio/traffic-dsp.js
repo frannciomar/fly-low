@@ -16,9 +16,9 @@ const SPEC = [null,
   { f: 66, eng: 0.26, tyre: 0.62, air: 0.55, low: 1.5, len: 2.7, bright: 0.85, clat: 0.4, horn: [390, 490] },
   { f: 88, eng: 0.55, tyre: 0.85, air: 0.8, low: 2.6, len: 8, bright: 0.7, clat: 0.75, horn: [176, 221] },
   { f: 172, eng: 0.6, tyre: 0.28, air: 0.25, low: 0.5, len: 1, bright: 1.2, clat: 0.05, horn: [440, 554] },
-  { f: 118, eng: 0.34, tyre: 0.62, air: 0.45, low: 1.1, len: 2.3, bright: 1, clat: 0, horn: [415, 522] },
+  { f: 108, eng: 0.8, tyre: 0.62, air: 0.45, low: 1.1, len: 2.3, bright: 1.1, clat: 0, horn: [415, 522] },
   null, null,
-  { f: 128, eng: 0.85, tyre: 0.3, air: 0.3, low: 0.6, len: 1.1, bright: 1.25, clat: 0.08, horn: [440, 554] },
+  { f: 168, eng: 0.95, tyre: 0.3, air: 0.3, low: 0.6, len: 1.1, bright: 1.25, clat: 0.08, horn: [440, 554] },
 ];
 const GEARS = [0, 19, 31, 44, 58, 73, 95]; // tops, m/s
 const sin1 = (p) => { const x = 2 * p - 1, y = -4 * x * (1 - (x < 0 ? -x : x)); return y * (0.775 + 0.225 * (y < 0 ? -y : y)); };
@@ -86,7 +86,7 @@ export class TrafficDSP {
         if (!v.kind) return;
       }
     } else v.amp = Math.min(1, v.amp + dt * 12);
-    const heli = v.kind === 6 || v.kind === 7, bike = v.kind === 4 || v.kind === 8, S = SPEC[heli ? 1 : v.kind];
+    const heli = v.kind === 6 || v.kind === 7, geared = v.kind === 4 || v.kind === 8 || v.kind === 5, S = SPEC[heli ? 1 : v.kind];
     v.z += v.vz * dt; v.x += (v.tx - v.x) * dt * 14; v.y += (v.ty - v.y) * dt * 8;
     const h = Math.max(1.5, Math.hypot(v.x, v.y)), d = Math.hypot(h, v.z), side = v.x / d;
     // a long vehicle is a line of sources, not a point
@@ -113,12 +113,12 @@ export class TrafficDSP {
     if (!heli) {
       const roll = Math.min(1.6, v.own / 24), tyre = S.tyre * roll * roll * 1.5, wind = S.air * gust * (0.35 + Math.abs(v.vs) / 90);
       let note = 0.55 + 0.45 * roll;
-      if (bike) { // a motorcycle works through its gears, and the chasing one never lifts
+      if (geared) { // bikes and pursuit cars work through their gears, and the chasing ones never lift
         let g = 0; while (g < 5 && v.own > GEARS[g + 1]) g++;
         const want = 0.7 + 1.35 * Math.max(0, v.own - GEARS[g] * 0.62) / (GEARS[g + 1] - GEARS[g] * 0.62);
         v.note += (want - v.note) * Math.min(1, dt * 22); note = v.note;
       }
-      const f = S.f * v.jit * note / sr, eng = S.eng * (0.5 + 0.5 * Math.min(1.3, roll)) * (v.kind === 8 ? Math.pow(1 / Math.max(0.02, near), 0.42) : 1), [f1, f2] = S.horn;
+      const f = S.f * v.jit * note / sr, eng = S.eng * (0.5 + 0.5 * Math.min(1.3, roll)) * (v.kind === 8 || v.kind === 5 ? Math.pow(1 / Math.max(0.02, near), 0.42) : 1), [f1, f2] = S.horn;
       const low = S.clat > 0.6 ? 0.8 : 0.45, bright = S.bright;
       const lift = 1 / Math.max(0.01, near), hornG = 0.6 * lift ** 0.35, sirG = 0.42 * lift ** 0.5; // warning sounds are made to carry
       const siren = v.siren, wantS = siren ? 1 : 0, wantH = v.horn;

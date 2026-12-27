@@ -9,10 +9,11 @@ import { createPolice } from './police.js';
 import { createHelis, inTunnel } from './helis.js';
 import { createDebris } from './debris.js';
 import { createWreck } from './wreck.js';
+import { createHavoc } from './havoc.js';
 
 const RIDER_L = 0.95, RIDER_W = 0.33;
 // instances kept per level of detail (near, middle, far)
-const CAPACITY = { police: [2, 2, 2], policeMoto: [3, 3, 3], heliPolice: [1, 1, 1], heliNews: [1, 1, 1] }, USUAL = [5, 10, 14];
+const CAPACITY = { police: [3, 5, 6], policeMoto: [3, 3, 3], heliPolice: [1, 1, 1], heliNews: [1, 1, 1] }, USUAL = [5, 10, 14];
 const NAME = { container: 'trailer-container', tanker: 'trailer-tanker' }; // rain spray and sound read the vehicle class from the mesh name
 const lerp = (a, b, t) => a + (b - a) * t, clamp = (v, a, b) => Math.min(b, Math.max(a, v));
 const FLASH_RED = [5, 0.05, 0.04], FLASH_BLUE = [0.08, 0.25, 6];
@@ -43,7 +44,7 @@ export function create(ctx) {
   const fx = createEffects(scene, mobile), debris = createDebris(scene, ctx, fx), wreck = createWreck(scene, atlas, mobile, uniforms);
   ctx.stageTraffic = 0.3; ctx.lampsOn = 0;
   const sim = createSim(ctx, models);
-  const chase = createPolice(ctx, sim, models, debris);
+  const chase = createPolice(ctx, sim, models, debris); chase.P.roofed = inTunnel;
   const helis = createHelis(ctx, fx);
 
   let prevS = state.s, prevX = state.x, wipe = true, clock = 0, warm = 4, near2 = 32 * 32, far2 = 110 * 110, realDt = 0.016, simDt = 0.016;
@@ -55,12 +56,12 @@ export function create(ctx) {
     near2 = a * a; far2 = b * b;
     for (const t in models) models[t].lod.forEach((u, l) => { u.mesh.castShadow = q > 0 && l < 2; });
     for (const k in extra) extra[k].mesh.castShadow = q > 0;
-    wreck.mesh.castShadow = q > 0; debris.mesh.castShadow = false;
+    havoc.quality(q); wreck.mesh.castShadow = q > 0; debris.mesh.castShadow = false;
   };
-  events.on('quality', quality); quality();
+  events.on('quality', () => { quality(); if (!wreck.on && state.phase !== 'crash') warm = 3; }); // the shaders change with the shadows: compile now, not at the next crash
 
   function resetAll() {
-    wipe = false; hit = null; ctx.crashTarget = null; wreck.drop(); debris.clear();
+    wipe = false; hit = null; ctx.crashTarget = null; wreck.drop(); debris.clear(); havoc.clear();
     chase.respawn(); helis.clear(); sim.reset();
     prevS = state.s; prevX = state.x;
   }
@@ -69,6 +70,7 @@ export function create(ctx) {
   const target = { x: 0, y: 0, z: 0, halfW: 0.9, halfL: 2.3, height: 1.5, type: 'sedan', dir: 1, kind: 'front' };
   let hit = null;
   function strike(c, d0, d1, l0, l1, H, W) {
+    if (ctx.power?.active) { smash(c, ctx.power.kind); return; } // arcade: whatever is touched, from the front or from the side, is destroyed
     const kind = hitInfo.side || (c.police && (d0 < 0 || Math.abs(state.speed - c.v) < 14)) ? 'side' : 'front', s = c.s, lat = c.lat, k = hitInfo.t; // a pursuer from behind only ever leans on the rider
     // at speed one frame covers metres: put it back at the moment of contact
     if (kind === 'front') { c.s = state.s + Math.sign(d0 + (d1 - d0) * k || 1) * H; c.lat = state.x + l0 + (l1 - l0) * k; }
@@ -79,6 +81,30 @@ export function create(ctx) {
     harm(c, kind);
   }
 
+  const F = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
+  // ---- arcade power: targets for the mascot, and the destruction itself -----------------------------
+  const havoc = createHavoc(scene, ctx, { atlas, mobile, uniforms, models, fx, debris, frameAt, F, extra, write });
+  const uid = (c) => c.gen * 64 + c.id, slots = sim.pool.map(() => ({ id: 0, s: 0, lat: 0, x: 0, y: 0, z: 0, halfL: 2, halfW: 1, height: 1.5, type: '', police: false, barricade: false, d: 0 })), list = [];
+  const gone = { id: 0, kind: '', x: 0, y: 0, z: 0, type: '', police: false, barricade: false, side: 0 };
+  // nearest first; also whoever rides alongside or just behind. The array and its entries are reused: read them, do not keep them
+  function targets(maxAhead = 160) {
+    list.length = 0; if (state.phase !== 'riding') return list;
+    for (const c of sim.pool) {
+      const ds = c.s - state.s; if (!c.active || c.down || c.fade < 0 || c.vis < 0.3 || ds > maxAhead + c.halfL || ds < -6 - c.halfL) continue;
+      const o = slots[c.id]; o.id = uid(c); o.s = c.s; o.lat = c.lat; o.x = road.x(c.s) + c.lat; o.y = road.y(c.s); o.z = -ds; o.halfL = c.halfL; o.halfW = c.halfW; o.height = c.H; o.type = c.type; o.police = c.police; o.barricade = c.block; o.d = Math.abs(ds);
+      let i = list.length; list.push(o); while (i > 0 && list[i - 1].d > o.d) { list[i] = list[i - 1]; i--; } list[i] = o;
+    }
+    return list;
+  }
+  function smash(c, kind) {
+    if (!c.active || c.down || c.fade < 0 || state.phase !== 'riding') return false;
+    havoc.take(c, kind);
+    gone.id = uid(c); gone.kind = kind; gone.x = road.x(c.s) + c.lat; gone.y = road.y(c.s); gone.z = -(c.s - state.s); gone.type = c.type; gone.police = c.police; gone.barricade = c.block; gone.side = Math.sign(c.lat - state.x) || 1;
+    c.active = false; chase.smashed(c); events.emit('destroyed', gone); return true;
+  }
+  const destroy = (id, kind) => { const c = sim.pool[id % 64]; return !!c && uid(c) === id && smash(c, kind || ctx.power?.kind || 'missil'); };
+  quality();
+
   // ---- damage of the vehicle that was hit, in slow motion on the clock of the crash scene ----------
   const D = { s0: 0, s: 0, lat: 0, dir: 1, next: 0, h: 0.8, tall: false, side: false, body: null, flank: 1 };
   const BURST = [0, 0.3, 0.75, 1.3, 2.0, 2.9, 3.8];
@@ -86,6 +112,10 @@ export function create(ctx) {
     const along = (state.s - c.s) * c.dir, side = kind === 'side'; // rider's place in the vehicle's own frame (forward positive)
     let unit = c.type, off = 0; // which rigid body was struck, and where its centre lies
     if (c.type === 'truck') { const front = along > 2.8; unit = front ? 'tractor' : c.trailer; off = front ? 6 : -2.1; }
+    if (c.yaw) { // parked across the road: struck on its flank
+      const a = c.yaw, m = models[c.type], ds = state.s - c.s, dl = state.x - c.lat, rx = Math.sign(dl * Math.cos(a) - ds * Math.sin(a)) || 1, f = clamp(dl * Math.sin(a) + ds * Math.cos(a), -m.L / 2, m.L / 2);
+      D.h = 0.7; D.tall = false; D.side = side; D.s0 = c.s; D.next = 0; D.dir = 1; D.flank = rx; D.s = c.s + Math.sign(ds) * c.halfL; D.lat = state.x; D.towards = Math.sign(ds) || -1; wreck.take(c, unit, m, rx * m.W / 2, D.h, -f, true); return;
+    }
     const m = models[unit], x = clamp((state.x - c.lat) * c.dir, -m.W / 2, m.W / 2), f = clamp(along - off, -m.L / 2, m.L / 2);
     D.h = side ? 0.85 : m.H > 2.2 ? 1.05 : 0.8; D.tall = m.H > 2.2; D.side = side; D.s0 = c.s; D.next = 0; D.dir = c.dir; D.flank = Math.sign(x) || 1;
     D.s = side ? state.s + 0.3 : c.s + Math.sign(state.s - c.s) * c.halfL; D.lat = side ? c.lat + Math.sign(state.x - c.lat) * c.halfW : state.x; D.towards = Math.sign(state.s - c.s) || -1;
@@ -142,7 +172,6 @@ export function create(ctx) {
   }
 
   // ---- drawing ---------------------------------------------------------------------------------
-  const F = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
   // frame resting on both axles at s (centre), forward along travel direction
   function frameAt(s, lat, dir, wb, latV, v, lean) {
     const a = s + wb / 2, b = s - wb / 2;
@@ -157,6 +186,7 @@ export function create(ctx) {
     F.rx = rx * c - ux * n; F.ry = -uy * n; F.rz = rz * c - uz * n;
     F.ux = ux * c + rx * n; F.uy = uy * c; F.uz = uz * c + rz * n;
   }
+  function turn(a) { const c = Math.cos(a), n = Math.sin(a), x = F.fx, y = F.fy, z = F.fz; F.fx = x * c + F.rx * n; F.fy = y * c + F.ry * n; F.fz = z * c + F.rz * n; F.rx = F.rx * c - x * n; F.ry = F.ry * c - y * n; F.rz = F.rz * c - z * n; } // to the right
   const PX = (r, u, f) => F.x + F.rx * r + F.ux * u + F.fx * f, PY = (r, u, f) => F.y + F.ry * r + F.uy * u + F.fy * f, PZ = (r, u, f) => F.z + F.rz * r + F.uz * u + F.fz * f;
 
   // body on its springs: dives under braking, leans out of bends and lane changes; front wheels point where it is going
@@ -236,21 +266,24 @@ export function create(ctx) {
   }
 
   function lightbar(m, c) {
+    const g0 = fx.gain; fx.gain *= clamp(Math.hypot(F.x - road.x(state.s) - state.x, F.z) / 11, 0.16, 1); strobes(m, c); fx.gain = g0; // alongside, the lamps must not blind the rider
+  }
+  function strobes(m, c) {
     if (c.type === 'policeMoto') { bikeLights(m); return; }
     const [hx, hy, hz] = m.bar, night = ctx.night, ph = (clock * 2.4) % 1, st = (clock * 14) % 1 > 0.35 ? 1 : 0.12;
     const L = ph < 0.5 ? FLASH_RED : FLASH_BLUE, q = ph < 0.5 ? -1 : 1, k = st * (0.55 + night * 0.6);
     const d = Math.abs(F.z), size = 1.5 * (1 + d * 0.012);
     fx.glow(PX(q * hx, hy, -hz), PY(q * hx, hy, -hz), PZ(q * hx, hy, -hz), size, L[0] * k, L[1] * k, L[2] * k);
-    fx.glow(PX(q * 0.36, 0.58, 2.6), PY(q * 0.36, 0.58, 2.6), PZ(q * 0.36, 0.58, 2.6), size * 0.45, L[0] * k * 0.6, L[1] * k * 0.6, L[2] * k * 0.6);
+    fx.glow(PX(q * 0.17, 0.38, 2.33), PY(q * 0.17, 0.38, 2.33), PZ(q * 0.17, 0.38, 2.33), size * 0.45, L[0] * k * 0.6, L[1] * k * 0.6, L[2] * k * 0.6);
     const g = st * (0.02 + night * 0.16); // wash on the asphalt around the car
     fx.pool(PX(q * 2.4, 0.06, 0), PY(q * 2.4, 0.06, 0), PZ(q * 2.4, 0.06, 0), F.fx, F.fy, F.fz, 8, 5.5, L[0] * g, L[1] * g, L[2] * g, 0);
   }
 
-  // beacon on the mast, and lamps alternating at the nose and under the top case
+  // beacon behind the seat, and lamps alternating at the nose and the tail
   function bikeLights(m) {
     const night = ctx.night, ph = (clock * 2.4) % 1, st = (clock * 14) % 1 > 0.35 ? 1 : 0.12, L = ph < 0.5 ? FLASH_RED : FLASH_BLUE, q = ph < 0.5 ? -1 : 1, k = st * (0.5 + night * 0.6), size = 0.85 * (1 + Math.abs(F.z) * 0.016), [bx, by, bz] = m.bar;
     const b = ((clock * 3.1) % 1 < 0.45 ? 1 : 0.08) * (0.5 + night * 0.6); fx.glow(PX(bx, by, -bz), PY(bx, by, -bz), PZ(bx, by, -bz), size, FLASH_BLUE[0] * b, FLASH_BLUE[1] * b, FLASH_BLUE[2] * b);
-    fx.glow(PX(q * 0.1, 0.98, 0.93), PY(q * 0.1, 0.98, 0.93), PZ(q * 0.1, 0.98, 0.93), size * 0.9, L[0] * k, L[1] * k, L[2] * k); fx.glow(PX(q * 0.19, 1.02, -0.99), PY(q * 0.19, 1.02, -0.99), PZ(q * 0.19, 1.02, -0.99), size * 0.7, L[0] * k * 0.7, L[1] * k * 0.7, L[2] * k * 0.7);
+    fx.glow(PX(q * 0.1, 0.97, 0.93), PY(q * 0.1, 0.97, 0.93), PZ(q * 0.1, 0.97, 0.93), size * 0.9, L[0] * k, L[1] * k, L[2] * k); fx.glow(PX(q * 0.09, 0.92, -1.05), PY(q * 0.09, 0.92, -1.05), PZ(q * 0.09, 0.92, -1.05), size * 0.7, L[0] * k * 0.7, L[1] * k * 0.7, L[2] * k * 0.7);
     const g = st * (0.02 + night * 0.12); fx.pool(PX(q * 1.2, 0.05, 0.5), PY(q * 1.2, 0.05, 0.5), PZ(q * 1.2, 0.05, 0.5), F.fx, F.fy, F.fz, 5, 3.6, L[0] * g, L[1] * g, L[2] * g, 0);
   }
 
@@ -279,11 +312,12 @@ export function create(ctx) {
         continue;
       }
       const m = models[c.type];
-      frameAt(c.s, c.lat, c.dir, m.wb, c.latV * c.dir * c.dir, c.v, c.lean);
+      frameAt(c.s, c.lat, c.dir, m.wb, c.latV * c.dir * c.dir, c.v, c.lean); if (c.yaw) turn(c.yaw);
       put(c.type, c.paint, c); lamps(m, c, true, true);
       if (c.police) lightbar(m, c);
       fx.shadow(PX(0, 0.03, 0), PY(0, 0.03, 0), PZ(0, 0.03, 0), F.fx, F.fy, F.fz, m.L / 2 + 0.25, m.W / 2 + 0.28, shade * (m.W < 1 ? 0.7 : 1));
     }
+    havoc.draw(); chase.flares(fx, clock); fx.gain = 1;
     drawHeli(helis.cop, 'heliPolice'); drawHeli(helis.tv, 'heliNews');
     fx.discs.count = 0;
     for (const h of [helis.cop, helis.tv]) if (h.active && h.vis > 0.5) { _o.set(0, 1.82, 0.1).applyQuaternion(h.quat).add(h.pos); _m.compose(_o, h.quat, _one); fx.discs.setMatrixAt(fx.discs.count++, _m); }
@@ -301,10 +335,10 @@ export function create(ctx) {
     u.paint.setXYZW(0, HP[0], HP[1], HP[2], h.vis); u.state.setXYZW(0, 0, 0, Math.max(0.2, ctx.night), 0.3); u.body.setXYZW(0, 0, 0, 0, 0); u.n = 1;
   }
 
-  return {
-    sim, chase, helis, models, meshes, fx, wreck, debris, // exposed for debugging
+  const api = {
+    targets, destroy, sim, chase, helis, havoc, models, meshes, fx, wreck, debris, // exposed for debugging
     update(_, dt, real = dt) {
-      realDt = real; simDt = dt; if (warm && !--warm) wreck.drop(); else if (warm) wreck.warm(models.sedan);
+      realDt = real; simDt = dt; if (warm && !--warm) wreck.drop(); else if (warm) wreck.warm(models.sedan); if (!havoc.ready) havoc.warm();
       // teleports (dev ?km=, game over) and respawns start from a clean road
       if ((wipe && state.phase !== 'crash') || Math.abs(state.s - prevS) > 150) resetAll();
       if (state.options) { sim.setLevel(state.options.transito); chase.setMode(state.options.policia); }
@@ -331,10 +365,11 @@ export function create(ctx) {
         if (wreck.on && wreck.owner.down && !wreck.owner.active) wreck.drop();
         for (const c of sim.cops) if (c.down === 1) { c.down = 2; if (c.kind === 'car' && c.active) { wreck.take(c, 'police', models.police, 0.35 * c.side, 0.7, -models.police.L / 2, false, false); wreck.uniforms.uDmg.value.x = 0.9; wreck.uniforms.uCrack.value = 0.75; } }
         helis.step(dt, chase.P, real);
-        contact();
+        contact(); havoc.step(dt);
       }
       prevS = state.s; prevX = state.x;
       draw();
     },
   };
+  ctx.traffic = api; return api;
 }

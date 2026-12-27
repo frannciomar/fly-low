@@ -28,9 +28,9 @@ export function createSim(ctx, models) {
   }
   applyQuality();
   const pool = [];
-  // the last records are reserved for the police: two cars, three motorcycles
-  for (let i = 0; i < POOL + 5; i++) pool.push({ id: i, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0, trailer: 'trailer', acc: 0, down: 0, hurt: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, oldV: 0, oldLatV: 0 });
-  const cars = pool.slice(0, POOL), cops = pool.slice(POOL);
+  // the last records are reserved for the police: two cars, three motorcycles, then the parked cars of a barricade
+  for (let i = 0; i < POOL + 9; i++) pool.push({ id: i, gen: 0, yaw: 0, block: i >= POOL + 5, active: false, police: i >= POOL, vis: 0, fade: 1, type: 'sedan', dir: 1, s: 0, prevS: 0, lat: 0, prevLat: 0, latV: 0, latT: 0, v: 0, cruise: 0, brake: 0, lane: 0, ind: 0, indT: 0, spin: 0, lean: 0, halfL: 2, halfW: 0.9, jit: 0, curveV: 99, tick: i, near: false, paint: [1, 1, 1], trailerPaint: [1, 1, 1], lights: 0, H: 1.5, pass: false, yieldT: 0, trailer: 'trailer', acc: 0, down: 0, hurt: 0, pitch: 0, pitchV: 0, roll: 0, rollV: 0, steer: 0, oldV: 0, oldLatV: 0 });
+  const cars = pool.slice(0, POOL), cops = pool.slice(POOL, POOL + 5), blocks = pool.slice(POOL + 5), shut = { on: false, a: 0, b: 0 }; // shut: stretch closed to traffic
   const gaps = { '1:0': 0, '1:1': 0, '-1:0': 0, '-1:1': 0 };
   let backWait = 0, quiet = 0, level = state.options?.transito || 'normal';
 
@@ -45,7 +45,7 @@ export function createSim(ctx, models) {
 
   function spawn(s, dir, lane, behind = false) {
     let c = null, live = 0; for (const k of cars) if (k.active) live++; else c = c || k;
-    if (live >= MAX) return null;
+    if (live >= MAX || (shut.on && s > shut.a && s < shut.b)) return null;
     if (!c) return null;
     // never materialise on anything already there, never two abreast in the same direction
     for (const o of pool) if (o.active && o.dir === dir && Math.abs(o.s - s) < (o.lane === lane ? 28 : 40) + o.halfL) return null;
@@ -56,7 +56,7 @@ export function createSim(ctx, models) {
     if ((type === 'truck' || type === 'bus') && n > 1) lane = 1; // heavies keep right
     if (type === 'bus' && count('bus') >= 3) type = 'van';
     const m = models[type === 'truck' ? 'tractor' : type];
-    c.active = true; c.vis = 0; c.fade = 1; c.type = type; c.dir = dir; c.lane = lane; c.s = c.prevS = s; c.near = false; c.H = type === 'truck' ? 4 : m.H;
+    c.gen++; c.active = true; c.vis = 0; c.fade = 1; c.type = type; c.dir = dir; c.lane = lane; c.s = c.prevS = s; c.near = false; c.H = type === 'truck' ? 4 : m.H;
     c.halfL = type === 'truck' ? 9.0 : m.L / 2; c.halfW = m.W / 2;
     const heavy = type === 'truck' || type === 'bus' || type === 'boxtruck';
     const fast = CITY.has(stage.biome) || stage.biome === 'metro_ny' ? 0.86 : 1;
@@ -78,6 +78,7 @@ export function createSim(ctx, models) {
 
   function reset() {
     for (const c of pool) c.active = false;
+    shut.on = false;
     quiet = 2.5;
     ctx.stageTraffic = route.at(state.s).stage.traffic;
     fill();
@@ -178,6 +179,10 @@ export function createSim(ctx, models) {
         const g = (o.s - c.s) * c.dir - o.halfL - c.halfL;
         if (g > -c.halfL && g < lead) { lead = g; leadV = o.v; }
       }
+      if (shut.on) for (const o of blocks) { // nobody drives through a barricade
+        if (!o.active || Math.abs(o.lat - c.lat) > o.halfW + c.halfW + 0.3) continue;
+        const g = (o.s - c.s) * c.dir - o.halfL - c.halfL - 4; if (g > -3 && g < lead) { lead = g; leadV = 0; }
+      }
       if (c.dir > 0 && Math.abs(state.x - c.lat) < c.halfW + 0.8) {
         const g = state.s - c.s - c.halfL - 1.2;
         if (g > -1 && g < lead && state.phase !== 'crash') { lead = g; leadV = state.speed; }
@@ -221,7 +226,7 @@ export function createSim(ctx, models) {
     }
   }
 
-  return { pool, cars, cops, reset, step, spawn, setLevel, fades, applyQuality };
+  return { pool, cars, cops, blocks, shut, reset, step, spawn, setLevel, fades, applyQuality };
 }
 
 // what the last positive sweptHit found: side = the flanks met, otherwise a bumper; t = moment inside the frame
