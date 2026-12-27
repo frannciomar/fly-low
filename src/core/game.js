@@ -158,6 +158,9 @@ export function createGame(canvas, events) {
   let anchorX = 0, pointer = false, keyL = false, keyR = false, keyT = false, saveT = 0;
   let downAt = 0, downX = 0, downY = 0, lastTap = -1e9;
   let choice = null; // finger resting on a menu option: it changes when the finger lifts
+  // bike stopped: the right grip (or R) only revs the engine, the bike stays put
+  let revFinger = null, keyRev = false;
+  const stopped = () => state.speed < 0.5;
 
   function save() {
     try {
@@ -185,6 +188,9 @@ export function createGame(canvas, events) {
     }
     // with the panel open, a tap elsewhere only closes it (a double tap still leaves slow motion)
     if (state.menuOpen) { state.menuOpen = false; lastTap = e.timeStamp; return; }
+    if (stopped() && state.phase !== 'intro' && state.phase !== 'crash' && state.gripHit?.(e.clientX, e.clientY)) {
+      revFinger = e.pointerId; lastTap = -1e9; canvas.setPointerCapture?.(e.pointerId); press(); return;
+    }
     // quick double tap toggles slow motion
     if (e.timeStamp - lastTap < 300) { toggleSlow(); lastTap = -1e9; downAt = -1e9; }
     else downAt = e.timeStamp;
@@ -201,6 +207,7 @@ export function createGame(canvas, events) {
     state.steer = d;
   });
   const up = (e) => {
+    if (e.pointerId === revFinger) { revFinger = null; return; }
     if (choice && e.pointerId === choice.id) {
       // tap or slide to the left: next; slide to the right: back one
       if (e.type === 'pointerup') cycleOption(choice.key, e.clientX - choice.x > 30 ? -1 : 1);
@@ -216,7 +223,8 @@ export function createGame(canvas, events) {
   const key = (e, v) => {
     if (e.code === 'KeyQ') { if (v && !e.repeat) cycleQuality(); return; }
     if (e.code === 'KeyS' || e.code === 'ArrowDown') { if (v && !e.repeat) toggleSlow(); e.preventDefault(); return; }
-    if (['ArrowLeft', 'KeyA'].includes(e.code)) keyL = v;
+    if (e.code === 'KeyR') { keyRev = v && stopped(); if (keyRev && !e.repeat) press(); }
+    else if (['ArrowLeft', 'KeyA'].includes(e.code)) keyL = v;
     else if (['ArrowRight', 'KeyD'].includes(e.code)) keyR = v;
     else if (['Space', 'ArrowUp', 'KeyW'].includes(e.code)) { keyT = v; if (v && !e.repeat) press(); }
     else return;
@@ -224,7 +232,7 @@ export function createGame(canvas, events) {
   };
   addEventListener('keydown', (e) => key(e, true));
   addEventListener('keyup', (e) => key(e, false));
-  addEventListener('blur', () => { pointer = keyL = keyR = keyT = false; });
+  addEventListener('blur', () => { pointer = keyL = keyR = keyT = keyRev = false; revFinger = null; });
   addEventListener('pagehide', save);
   document.addEventListener('visibilitychange', () => document.hidden && save());
 
@@ -267,7 +275,8 @@ export function createGame(canvas, events) {
     const keys = (keyR ? 1 : 0) - (keyL ? 1 : 0);
     const steer = keys || state.steer;
     const throttle = (pointer || keyT) && (state.phase === 'riding' || state.phase === 'starting');
-    state.throttle = throttle;
+    state.revving = !throttle && (revFinger !== null || keyRev) && stopped() && state.phase === 'riding';
+    state.throttle = throttle || state.revving; // sound and twist grip; only `throttle` moves the bike
 
     if (state.phase === 'intro' && state.phaseT > 4.6) setPhase('idle');
     if (state.phase === 'starting' && state.phaseT > 1.1) setPhase('riding');
@@ -334,7 +343,8 @@ export function createGame(canvas, events) {
     let rpm = 0;
     if (state.phase === 'starting') rpm = 0.2 + 0.35 * Math.sin(Math.min(1, state.phaseT) * Math.PI);
     else if (state.phase === 'riding') rpm = 0.18 + 0.8 * Math.max(0, (state.speed - tops[g - 1] * 0.62) / (tops[g] - tops[g - 1] * 0.62));
-    state.rpm += (Math.min(1, rpm) - state.rpm) * Math.min(1, dt * 12);
+    if (state.revving) rpm = 1;
+    state.rpm += (Math.min(1, rpm) - state.rpm) * Math.min(1, dt * (stopped() ? (state.revving ? 6 : 3.5) : 12)); // in neutral the revs climb and drop by themselves
 
     state.invulnerable = Math.max(0, state.invulnerable - sdt);
     // a chosen time of day is reached by sweeping the sky, not by jumping

@@ -362,6 +362,14 @@ export function create(ctx) {
     const p = pick(parts.tft, cx, cy); if (!p) return null;
     return dash.hit(p.x / parts.lcd[0] + 0.5, (0.5 - p.y / parts.lcd[1]) * (c ? gauges.visible : 1)) ?? (Math.abs(p.x) < parts.lcd[0] / 2 && p.y < 0 ? 'menu' : null);
   };
+  // the right grip with its hand on screen: touching it with the bike stopped revs the engine
+  const corner = V(0, 0, 0);
+  ctx.state.gripHit = (cx, cy) => {
+    if (!parts) return false;
+    parts.twist.getWorldPosition(corner).project(ctx.camera); // the grip the right hand holds
+    const x = (corner.x + 1) / 2 * innerWidth, y = (1 - corner.y) / 2 * innerHeight;
+    return Math.hypot(cx - x, cy - y) < Math.max(62, Math.min(innerWidth, innerHeight) * 0.13); // a thumb-sized circle on the hand
+  };
   applyQuality(); applyTheme();
 
   // no hitch on the first frame: the instrument is painted before it is seen

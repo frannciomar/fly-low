@@ -18,28 +18,30 @@
   #loading { position: fixed; inset: 0; z-index: 9; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; transition: opacity .4s; }
   #loading.done { opacity: 0; pointer-events: none; }
   #loading::before { width: min(40vw, 156px); margin-bottom: -4px; }
-  #art { display: block; width: min(76vw, 300px); height: auto; overflow: visible; }
-  #art .done { transform-origin: 0 0; animation: done 5s linear forwards; }
-  #art .hover { animation: hover .5s ease-in-out infinite alternate; }
-  #art .wing { transform-origin: 27px 26px; animation: flap .22s ease-in-out infinite alternate; }
-  /* one car every .7s: in from the right, cut at the beak (65% of 2.1s), dissolving */
-  #art .car, #art .car g { animation: 2.1s linear var(--d, 0s) infinite both; }
+  #art { display: block; width: min(92vw, 420px); height: auto; overflow: visible; }
+  #art .done { transform-origin: 2px 0; animation: done 5s cubic-bezier(.3,.5,.6,1) forwards; }
+  /* the falcon beats its wings; one vehicle a second drives in, is cut at the slash (64% of 3s) and falls apart */
+  #art .near, #art .far { animation: flap .5s cubic-bezier(.45,0,.55,1) infinite alternate; }
+  #art .near { transform-origin: 56px 60px; }
+  #art .far { transform-origin: 66px 56px; animation-delay: -.06s; }
+  #art .trunk { animation: bob .5s ease-in-out infinite alternate; }
+  #art .car, #art .car > * { animation: 3s linear var(--d, 0s) infinite both; }
   #art .car { animation-name: drive; }
-  #art .car .l, #art .car .r, #art .car .dust { transform-box: fill-box; transform-origin: center; }
+  #art .car .l, #art .car .r { transform-box: fill-box; transform-origin: center; }
   #art .car .l { animation-name: left; }
   #art .car .r { animation-name: right; }
-  #art .car .dust { animation-name: dust; }
-  #art .bolt { opacity: 0; animation: bolt .7s linear .665s infinite; }
+  #art .car .dust { transform-origin: 26px 70px; animation-name: dust; }
+  #art .slash { opacity: 0; animation: slash 1s linear .92s infinite; }
   #loading p { margin: 0; color: #aaa; font: 200 10px -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; }
   #loading p.build { margin-top: -6px; color: #555; font-size: 8px; }
-  @keyframes done { from { transform: scaleX(.12); } to { transform: scaleX(.92); } }
-  @keyframes hover { to { transform: translateY(2.5px); } }
-  @keyframes flap { from { transform: scaleY(1); } to { transform: scaleY(.6); } }
-  @keyframes drive { 0% { transform: translateX(206px); opacity: 0; } 9% { opacity: 1; } 65% { transform: translateX(52px); opacity: 1; } 100% { transform: translateX(46px); opacity: 1; } }
-  @keyframes left { 0%, 65% { transform: none; opacity: 1; } 100% { transform: translate(-7px, -4px) rotate(-28deg) scale(.4); opacity: 0; } }
-  @keyframes right { 0%, 65% { transform: none; opacity: 1; } 100% { transform: translate(10px, -7px) rotate(30deg) scale(.4); opacity: 0; } }
-  @keyframes dust { 0%, 64% { transform: scale(.4); opacity: 0; } 70% { opacity: 1; } 100% { transform: scale(1.9) translateY(-4px); opacity: 0; } }
-  @keyframes bolt { 0%, 14% { opacity: 1; } 24%, 100% { opacity: 0; } }
+  @keyframes done { from { transform: scaleX(.06); } to { transform: scaleX(1); } }
+  @keyframes flap { from { transform: rotate(7deg); } to { transform: rotate(-34deg) scaleY(.82); } }
+  @keyframes bob { from { transform: translateY(1.2px); } to { transform: translateY(-1.2px); } }
+  @keyframes drive { 0% { transform: translateX(300px); opacity: 0; } 8% { opacity: 1; } 64% { transform: translateX(116px); opacity: 1; } 100% { transform: translateX(104px); opacity: 1; } }
+  @keyframes left { 0%, 64% { transform: none; opacity: 1; } 82% { opacity: 1; } 100% { transform: translate(-6px, -9px) rotate(-24deg) scale(.55); opacity: 0; } }
+  @keyframes right { 0%, 64% { transform: none; opacity: 1; } 82% { opacity: 1; } 100% { transform: translate(24px, -15px) rotate(26deg) scale(.55); opacity: 0; } }
+  @keyframes dust { 0%, 63% { transform: scale(.3); opacity: 0; } 68% { opacity: 1; } 100% { transform: scale(1.8) translateY(-5px); opacity: 0; } }
+  @keyframes slash { 0% { opacity: 1; } 14%, 100% { opacity: 0; } }
 </style>
 <script type="importmap">{ "imports": { "three": "./vendor/three.module.js", "three/addons/": "./vendor/jsm/" } }</script>
 </head>
@@ -48,35 +50,21 @@
 <div id="curtain"></div>
 <div id="title"></div>
 <div id="loading" role="status">
-  <svg id="art" viewBox="0 0 200 40" aria-hidden="true">
-    <rect y="35" width="200" height="1.2" fill="#333"/>
-    <rect class="done" y="35" width="200" height="1.2" fill="#fff"/>
-    <g class="car" style="--d:0s" fill="#fff">
-      <g class="l"><path d="M0 32V27.500L4 26.500L9 21.500H14L13 25L15 28L13 32Z M5 26.200H11.500L12 23H9Z" fill-rule="evenodd"/><circle cx="6" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="r"><path d="M16 21.500H21L26 26.500L30 27.500V32H15L17 28L15 25Z M18.500 23V26.200H24Z" fill-rule="evenodd"/><circle cx="24" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="dust"><path d="M11 18h2.500v2.500h-2.500zM18 15h2v2h-2zM6 16h1.600v1.600H6zM24 18h1.800v1.800H24zM14 11h1.400v1.400H14zM28 23h1.600v1.600H28zM2 22h1.400v1.400H2z"/></g>
-    </g>
-    <g class="car" style="--d:-0.7s" fill="#fff">
-      <g class="l"><path d="M0 32V27.500L4 26.500L9 21.500H14L13 25L15 28L13 32Z M5 26.200H11.500L12 23H9Z" fill-rule="evenodd"/><circle cx="6" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="r"><path d="M16 21.500H21L26 26.500L30 27.500V32H15L17 28L15 25Z M18.500 23V26.200H24Z" fill-rule="evenodd"/><circle cx="24" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="dust"><path d="M11 18h2.500v2.500h-2.500zM18 15h2v2h-2zM6 16h1.600v1.600H6zM24 18h1.800v1.800H24zM14 11h1.400v1.400H14zM28 23h1.600v1.600H28zM2 22h1.400v1.400H2z"/></g>
-    </g>
-    <g class="car" style="--d:-1.4s" fill="#fff">
-      <g class="l"><path d="M0 32V27.500L4 26.500L9 21.500H14L13 25L15 28L13 32Z M5 26.200H11.500L12 23H9Z" fill-rule="evenodd"/><circle cx="6" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="r"><path d="M16 21.500H21L26 26.500L30 27.500V32H15L17 28L15 25Z M18.500 23V26.200H24Z" fill-rule="evenodd"/><circle cx="24" cy="32" r="3" fill="#000" stroke="#fff" stroke-width="1.6"/></g>
-      <g class="dust"><path d="M11 18h2.500v2.500h-2.500zM18 15h2v2h-2zM6 16h1.600v1.600H6zM24 18h1.800v1.800H24zM14 11h1.400v1.400H14zM28 23h1.600v1.600H28zM2 22h1.400v1.400H2z"/></g>
-    </g>
-    <path class="bolt" fill="#fff" d="M46 22L58 20L56 24.500L72 19L64 28L69 28L52 34L56 27.500L47 30Z"/>
-    <g transform="translate(0 -1)">
-      <g class="hover" fill="#fff" stroke="#000" stroke-width="1" stroke-linejoin="round">
-        <path d="M2 30L13 26C18 22 27 21 31 23C33 18.500 38 17.500 41 20C43 21 44 23 44 24.500L48 26.500L43.500 27C44 29 43 31 41 30C40 28 38 28 36 28C32 32 22 32 16 29L4 35L8 30Z"/>
-        <circle cx="39.500" cy="22.500" r="1.400" fill="#000" stroke="none"/>
-        <path class="wing" d="M30 26C27 15 19 7 4 0L11 8L7 8L15 14L11 15L19 19L16 21L22 25C25 27 28 27 30 26Z"/>
-      </g>
+  <svg id="art" viewBox="0 0 320 104" aria-hidden="true">
+    <defs><g id="v-sport"><path d="M0 87v-4q2-4 11-5l8-6q4-2 10-2q9 1 15 7l6 1q2 1 2 4v5z"/><path fill="#000" d="M15 78l6-5q2-1 6-1v6zM29 72q6 1 11 6H29z"/><path fill="none" stroke="#000" d="M2 83h6M45 81h6M27 80v6"/><circle cx="11" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="11" cy="86" r="1.200"/><circle cx="41" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="41" cy="86" r="1.200"/></g><g id="v-truck"><path d="M0 87V76q0-2 2-3l4-9q1-2 3-2h9v25z"/><path fill="#000" d="M7.500 65h7.500v8H4z"/><path d="M21 56h34v28H21z"/><path fill="none" stroke="#000" d="M24 59h28v22H24zM18 84h39"/><path d="M18 83h38v4H18z"/><circle cx="9" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="9" cy="86" r="1.200"/><circle cx="37" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="37" cy="86" r="1.200"/><circle cx="48" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="48" cy="86" r="1.200"/></g><g id="v-police"><path d="M0 87v-7q1-3 9-3l8-9q1-2 4-2h15q3 0 5 2l6 9q5 1 5 4v6z"/><path fill="#000" d="M14 77l6-8h8v8zM30 69h7l5 8H30zM12 80h32v5H12z"/><path d="M24 61h10v4H24z"/><path fill="none" stroke="#fff" d="M22 59l-3-3M29 58v-4M36 59l3-3"/><circle cx="10" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="10" cy="86" r="1.200"/><circle cx="42" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="42" cy="86" r="1.200"/></g><clipPath id="cl"><path d="M-9 40H34.400L16.400 95H-9z"/></clipPath><clipPath id="cr"><path d="M33.600 40H70V95H15.600z"/></clipPath></defs>
+    <path d="M6 90h308l4 7H2z" fill="#262626"/>
+    <path class="done" d="M6 90h308l4 7H2z" fill="#e6e6e6"/>
+    <path d="M12 93.500H310" stroke="#000" stroke-width="1.100" stroke-dasharray="9 7" fill="none"/>
+    <g fill="#fff"><g class="car" style="--d:0.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-sport"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-sport"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g><g class="car" style="--d:-1.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-truck"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-truck"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g><g class="car" style="--d:-2.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-police"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-police"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g></g>
+    <g class="slash" fill="#fff"><path d="M84 40Q134 50 140 72Q142 84 112 98Q134 80 130 70Q122 54 84 40Z"/><path d="M96 76L150 62L112 74Z"/></g>
+    <g class="bird" stroke="#000" stroke-width=".800" stroke-linejoin="round">
+      <g class="far"><path fill="#8d8d8d" d="M76.6 20.3Q80.5 0.2 77.6 -13.8Q73.4 -4.0 71.4 19.7Z"/><path fill="#8d8d8d" d="M76.5 20.1Q76.9 0.3 71.6 -12.6Q69.2 -2.5 71.3 20.4Z"/><path fill="#8d8d8d" d="M76.3 19.9Q73.4 0.9 66.1 -10.3Q65.4 -0.3 71.2 21.1Z"/><path fill="#8d8d8d" d="M76.0 19.7Q70.2 2.1 61.2 -7.3Q62.1 2.4 71.3 21.8Z"/><path fill="#8d8d8d" d="M75.7 19.5Q67.3 3.8 57.0 -3.5Q59.4 5.6 71.4 22.4Z"/><path fill="#8d8d8d" d="M75.3 19.4Q64.8 5.9 53.7 0.8Q57.4 9.1 71.5 23.0Z"/><path fill="#8d8d8d" d="M74.8 19.3Q62.7 8.3 51.2 5.4Q56.0 12.8 71.8 23.5Z"/><path fill="#8d8d8d" d="M74.3 19.3Q61.0 10.8 49.7 10.2Q55.4 16.5 72.0 24.0Z"/><path fill="#8d8d8d" d="M73.8 19.4Q59.8 13.5 49.0 15.0Q55.4 20.1 72.3 24.4Z"/><path fill="#8d8d8d" d="M73.8 18.9Q58.3 13.6 46.8 16.0Q54.0 21.0 72.6 24.3Z"/><path fill="#8d8d8d" d="M72.3 21.2Q57.2 17.4 46.4 20.9Q53.6 25.1 71.7 26.8Z"/><path fill="#8d8d8d" d="M70.9 23.6Q56.2 21.1 46.1 25.5Q53.4 29.2 70.7 29.2Z"/><path fill="#8d8d8d" d="M69.5 26.0Q55.3 24.8 46.1 30.0Q53.3 33.0 69.7 31.6Z"/><path fill="#8d8d8d" d="M68.0 28.4Q54.5 28.4 46.3 34.3Q53.4 36.7 68.8 34.0Z"/><path fill="#8d8d8d" d="M66.6 30.9Q53.8 31.8 46.6 38.4Q53.5 40.2 67.8 36.3Z"/><path fill="#8d8d8d" d="M65.1 33.3Q53.1 35.2 47.0 42.2Q53.7 43.5 66.9 38.7Z"/><path fill="#8d8d8d" d="M65.0 33.4Q53.7 35.4 48.1 42.5Q54.7 43.7 67.0 38.6Z"/><path fill="#8d8d8d" d="M64.8 40.1Q54.4 42.8 49.9 50.0Q56.2 50.9 67.2 45.2Z"/><path fill="#8d8d8d" d="M64.6 46.9Q55.1 50.0 51.8 57.3Q57.7 57.9 67.4 51.8Z"/><path fill="#8d8d8d" d="M64.4 53.7Q55.9 57.1 53.6 64.4Q59.2 64.7 67.6 58.3Z"/><path fill="#a8a8a8" d="M75.9 18.4Q71.5 10.4 64.4 8.5Q65.0 13.9 72.1 21.6Z"/><path fill="#a8a8a8" d="M74.2 20.7Q68.2 13.8 60.9 13.4Q62.6 18.5 71.1 24.6Z"/><path fill="#a8a8a8" d="M72.5 23.1Q65.2 17.5 57.9 18.6Q60.6 23.3 70.2 27.6Z"/><path fill="#a8a8a8" d="M70.6 25.6Q62.4 21.6 55.5 24.1Q59.1 28.2 69.4 30.4Z"/><path fill="#a8a8a8" d="M68.8 28.2Q59.9 25.9 53.7 29.8Q58.0 33.1 68.5 33.2Z"/><path fill="#a8a8a8" d="M67.0 30.9Q57.8 30.4 52.5 35.5Q57.4 37.8 67.7 35.8Z"/><path fill="#a8a8a8" d="M65.1 33.7Q56.1 35.1 51.9 41.1Q57.2 42.4 66.9 38.3Z"/><path fill="#a8a8a8" d="M66.0 56.0Q63.0 37.0 66.0 36.0L74.0 20.0l3-3.5q3 1 3 4.500L72.0 35.0L72.0 58.0Z"/><circle cx="67.5" cy="36.0" r="3" fill="#fff"/><circle cx="67.5" cy="36.0" r="1.100" fill="#000" stroke="none"/><circle cx="75.5" cy="20.0" r="3" fill="#fff"/><circle cx="75.5" cy="20.0" r="1.100" fill="#000" stroke="none"/></g>
+      <g class="trunk" fill="#fff"><path d="M33.6 69.0Q15.5 69.5 4.3 76.2Q13.7 78.5 34.4 75.0Z"/><path d="M34.3 69.9Q17.5 71.9 7.8 79.6Q16.9 81.0 35.7 75.7Z"/><path d="M35.0 70.8Q19.6 74.1 11.6 82.5Q20.1 83.2 37.0 76.4Z"/><path d="M35.7 71.7Q21.8 76.1 15.4 84.9Q23.5 85.0 38.3 77.1Z"/><path d="M36.4 72.7Q24.1 77.9 19.3 86.9Q26.8 86.4 39.6 77.7Z"/><path d="M47 76l-3 8-4 5h5l2-2 1 3 4-1-2-3 3-9zM60 74l3 8 0 7h6l1-2 3 2 3-2-5-3-4-11z"/><path d="M31 74C34 64 45 55 57 53C63 52 66 45 73 42C79 40 85 42 88 45L94 46C99 48 101 54 98 62C97 57 95 55 91 55L86 54C84 58 80 60 77 63C74 73 62 80 51 80C43 80 36 78 31 74Z"/><path fill="#000" stroke="none" d="M68 47Q76 40 87 45L88 48Q80 46 76 49Q77 56 71 62Q73 54 72 50Z"/><path fill="none" d="M40 68q9 7 22 4M46 62q8 6 21 3M55 57q6 4 16 2M66 49q-1 7 6 13M88 45q-3 4-2 9M87 51l11 2M49 64l-4 14M60 62l-3 17"/><circle cx="81" cy="49.500" r="2.100" fill="#fff" stroke="#000"/><circle cx="81.500" cy="49.500" r="1" fill="#000" stroke="none"/><path fill="#000" stroke="none" d="M76 46.500L87 47.500L84 48.500Z"/><circle cx="55" cy="66" r="4.200"/><circle cx="55" cy="66" r="1.500" fill="#000" stroke="none"/></g>
+      <g class="near"><path fill="#fff" d="M38.6 25.3Q42.5 5.2 39.6 -8.8Q35.4 1.0 33.4 24.7Z"/><path fill="#fff" d="M38.7 25.1Q39.1 5.3 33.8 -7.5Q31.4 2.5 33.5 25.5Z"/><path fill="#fff" d="M38.7 24.9Q35.8 6.0 28.5 -5.3Q27.7 4.7 33.6 26.2Z"/><path fill="#fff" d="M38.6 24.8Q32.8 7.2 23.8 -2.2Q24.7 7.5 33.8 26.9Z"/><path fill="#fff" d="M38.5 24.6Q30.1 8.9 19.8 1.6Q22.2 10.7 34.1 27.5Z"/><path fill="#fff" d="M38.2 24.5Q27.7 11.0 16.7 5.9Q20.3 14.2 34.5 28.2Z"/><path fill="#fff" d="M38.0 24.5Q25.8 13.4 14.4 10.6Q19.2 17.9 34.9 28.7Z"/><path fill="#fff" d="M37.7 24.6Q24.4 16.0 13.0 15.4Q18.7 21.7 35.4 29.2Z"/><path fill="#fff" d="M37.3 24.7Q23.4 18.8 12.6 20.3Q18.9 25.3 35.9 29.7Z"/><path fill="#fff" d="M37.1 24.1Q21.6 18.8 10.1 21.2Q17.3 26.2 35.9 29.5Z"/><path fill="#fff" d="M37.6 26.7Q22.4 22.9 11.6 26.4Q18.9 30.6 36.9 32.3Z"/><path fill="#fff" d="M38.1 29.4Q23.4 26.9 13.3 31.3Q20.6 35.0 37.9 35.0Z"/><path fill="#fff" d="M38.6 32.1Q24.4 30.9 15.3 36.1Q22.5 39.1 38.9 37.7Z"/><path fill="#fff" d="M39.1 34.8Q25.6 34.8 17.4 40.7Q24.5 43.1 39.9 40.4Z"/><path fill="#fff" d="M39.6 37.6Q26.8 38.5 19.6 45.1Q26.6 46.9 40.9 43.0Z"/><path fill="#fff" d="M40.1 40.3Q28.1 42.2 22.0 49.2Q28.7 50.5 41.9 45.7Z"/><path fill="#fff" d="M40.0 40.4Q28.7 42.4 23.1 49.5Q29.7 50.7 42.0 45.6Z"/><path fill="#fff" d="M44.8 46.1Q34.4 48.8 29.9 56.0Q36.2 56.9 47.2 51.2Z"/><path fill="#fff" d="M49.6 51.9Q40.1 55.0 36.8 62.3Q42.7 62.9 52.4 56.8Z"/><path fill="#fff" d="M54.4 57.7Q45.9 61.1 43.6 68.4Q49.2 68.7 57.6 62.3Z"/><path fill="#fff" d="M37.9 23.4Q33.5 15.4 26.4 13.5Q27.0 18.9 34.1 26.6Z"/><path fill="#fff" d="M38.4 26.0Q32.4 19.1 25.1 18.7Q26.7 23.8 35.3 30.0Z"/><path fill="#fff" d="M38.8 28.8Q31.5 23.2 24.3 24.3Q26.9 29.0 36.5 33.2Z"/><path fill="#fff" d="M39.1 31.6Q30.9 27.6 24.0 30.1Q27.6 34.2 37.9 36.4Z"/><path fill="#fff" d="M39.5 34.5Q30.6 32.2 24.4 36.1Q28.7 39.4 39.2 39.5Z"/><path fill="#fff" d="M39.8 37.5Q30.6 37.1 25.3 42.2Q30.2 44.5 40.5 42.5Z"/><path fill="#fff" d="M40.1 40.7Q31.1 42.1 26.9 48.1Q32.2 49.4 41.9 45.3Z"/><path fill="#fff" d="M56.0 60.0Q38.0 44.0 41.0 43.0L36.0 25.0l3-3.5q3 1 3 4.500L47.0 42.0L62.0 62.0Z"/><circle cx="42.5" cy="43.0" r="3" fill="#fff"/><circle cx="42.5" cy="43.0" r="1.100" fill="#000" stroke="none"/><circle cx="37.5" cy="25.0" r="3" fill="#fff"/><circle cx="37.5" cy="25.0" r="1.100" fill="#000" stroke="none"/></g>
     </g>
   </svg>
   <p>LOADING</p>
-  <p class="build">BUILD 7</p>
+  <p class="build">BUILD 8</p>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

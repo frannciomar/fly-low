@@ -443,7 +443,7 @@ export function create(ctx) {
     wasThrottle = th;
     // the clutch slips off the line, so the launch screams before the bike catches up with its revs
     launch += ((th && riding && st.gear === 1 ? 0.46 : 0) - launch) * Math.min(1, realDt * (th ? 9 : 5));
-    const r = volts ? (riding ? 0.18 + 0.8 * clamp(v / VMAX, 0, 1) + launch * 0.12 : st.rpm * 0.5) : Math.max(st.rpm, launch);
+    const r = volts ? (riding ? Math.max(0.18 + 0.8 * clamp(v / VMAX, 0, 1) + launch * 0.12, v < 1 ? st.rpm : 0) : st.rpm * 0.5) : Math.max(st.rpm, launch);
     settle = clamp(settle + (Math.abs(r - prevRpm) < 0.0025 ? realDt / 14 : -realDt / 1.2), 0, 1);
     prevRpm = r;
     drive.rpm = starting && !on ? 260 : on ? P.idle + clamp((r - 0.18) / 0.8, 0, 1) * (P.max - P.idle) * (1 + gust * 0.004) : 260; // headwind keeps the note alive

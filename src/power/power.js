@@ -97,28 +97,29 @@ export function create(ctx) {
     vis += ((here ? 1 : 0) - vis) * ease(here ? 2.6 : 3.5, real);
     const D = 3.35 + 0.25 * fold + 0.75 * lunge - 0.5 * over, wave = clock * 0.9;
     const long = p.bike === 'noruega'; // the shark is long: lower and nearer the middle, or its tail leaves the screen
-    const X = clamp(D * th * 0.51, 1.05, 2.3) * (long ? 0.82 : 1) + Math.sin(wave) * 0.06, Y = D * Math.tan(Math.max(0.3, (ctx.camera.fov * Math.PI) / 360 - 0.47) - (long ? 0.11 : 0)) + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 0.35 * over + (1 - vis) * 2.6 - Math.sin(phase) * 0.035 * o.amp;
+    const X = clamp(D * th * 0.51, 1.05, 2.3) * (long ? 0.82 : 1) + Math.sin(wave) * 0.06, Y = D * Math.tan(Math.max(0.3, (ctx.camera.fov * Math.PI) / 360 - 0.47) - (long ? 0.11 : 0)) + 0.06 * fold + Math.sin(wave * 1.7) * 0.05 + 0.35 * over + (1 - vis) * 2.6 - (b.swim ? Math.sin(phase) * 0.035 * o.amp : 0); // the rig makes a bird bob with its own wing beat
     const dx = road.dx(state.s), dy = road.dy(state.s);
     pos.set(road.x(state.s) + rx + k * X + dx * D, road.y(state.s) + ry + Y + dy * D, -D + (1 - vis) * 5);
     // high above the rider and seen from below: nose slightly down, banked, so the belly and the open wings show
     const vside = (side - from) * (cross < 1 ? Math.cos((cross - 0.5) * Math.PI) : 0); // sideways speed while it changes sides
-    roll += (k * (0.38 + 0.14 * fold) - vside * 0.55 - roll) * ease(8, dt);
+    roll += (k * (b.swim ? 0.38 + 0.14 * fold : 0.24 + 0.08 * fold) - vside * 0.55 - roll) * ease(8, dt);
     const hover = 1 - cruise;
     e.set(Math.atan(dy) - 0.16 - 0.08 * fold - 0.16 * lunge + hover * 0.12, -Math.atan(dx) + k * 0.16 - vside * 0.3 + state.lean * -0.1, roll - state.lean * 0.35);
     q.setFromEuler(e); scl.setScalar(o.scale * 0.80 * clamp(vis * 1.4, 0.001, 1)); M.compose(pos, q, scl);
 
     const rate = o.rate * (0.9 + 0.35 * hover + 0.45 * fold + 0.6 * lunge) * (1 + 0.8 * over);
     phase = (phase + dt * rate * 6.2832) % (6.2832 * 64);
+    const hold = b.swim ? 0 : o.glide * cruise * (1 - fold) * smooth(clamp(Math.sin(clock * 0.6 + Math.sin(clock * 0.23) * 2) * 1.6, 0, 1)); // a bird rests on open wings now and then, each species its own share
     const glide = 0.55 + 0.45 * Math.sin(clock * 0.55 + Math.sin(clock * 0.23) * 2) * (1 - fold) * cruise; // beats, then holds the wings out
-    pose.phase = phase; pose.side = side; pose.amp = o.amp * (0.95 - 0.40 * fold) * clamp(glide + 0.25 + hover * 0.4 + over * 0.5, 0.18, 1.15);
+    pose.phase = phase; pose.side = side; pose.amp = b.swim ? o.amp * (0.95 - 0.40 * fold) * clamp(glide + 0.25 + hover * 0.4 + over * 0.5, 0.18, 1.15) : o.amp * clamp(1 - hold - 0.18 * fold + 0.25 * lunge + 0.15 * over, 0.3, 1.15);
     pose.dihedral = o.dihedral + 0.10 * (1 - fold) - 0.05 * fold; pose.sweep = o.sweep + (o.attackSweep - o.sweep) * (0.35 * cruise + 0.65 * fold) + lunge * 0.10;
-    pose.incidence = 0.10 - 0.12 * Math.cos(phase) * pose.amp; pose.cut = Math.sin(Math.min(1, cut) * Math.PI) * 1.0; pose.cutSide = cutSide;
+    pose.incidence = b.swim ? 0.10 - 0.12 * Math.cos(phase) * pose.amp : 0.06; pose.cut = Math.sin(Math.min(1, cut) * Math.PI) * 1.0; pose.cutSide = cutSide;
     lookY += ((lunge > 0.05 ? wantY * 0.5 : Math.sin(clock * 0.37) > 0.86 ? k * 1.05 : 0) - lookY) * ease(9, dt); lookP += (wantP - lookP) * ease(6, dt);
     pose.neckP = -0.16 + 0.04 * fold; pose.neckY = lookY * 0.4; pose.headP = -0.18 + 0.03 * Math.sin(phase) + 0.12 * jaw; pose.headY = lookY; pose.headR = 0; pose.jaw = clamp(jaw * 1.6, 0, 1) * (0.8 + 0.2 * Math.sin(clock * 55));
-    pose.tailP = 0.06 + 0.10 * Math.sin(phase - 1.8) * pose.amp + 0.12 * hover; pose.tailY = -vside * 0.12 + state.lean * 0.2; pose.legs = p.kind === 'garra' ? -0.9 * lunge - 0.3 * fold : 0;
+    pose.tailP = 0.06 + 0.10 * Math.sin(phase - 1.8) * pose.amp + 0.12 * hover; pose.tailY = -vside * 0.12 + state.lean * 0.2; pose.legs = p.kind === 'garra' ? 1.5 * lunge + 0.3 * fold : 0; // the claws swing down and forward
     mascot.pose(pose); mascot.place(M, vis > 0.03 && (here || vis > 0.05));
-    const u = mascot.u; u.uPulse.value = 0.55 + 0.45 * fold + 0.9 * lunge + 0.08 * Math.sin(clock * 5); u.uFill.value = 0.02 + 0.13 * (ctx.night || 0);
-    u.uRim.value.copy(glow).multiplyScalar(0.05 + 0.04 * (ctx.night || 0) + 0.07 * fold);
+    const u = mascot.u; u.uPulse.value = 0.55 + 0.45 * fold + 0.9 * lunge + 0.08 * Math.sin(clock * 5); u.uFill.value = (b.swim ? 0.02 : 0.045) + 0.13 * (ctx.night || 0); // the birds are seen from their shaded side
+    u.uRim.value.copy(glow).multiplyScalar((0.05 + 0.04 * (ctx.night || 0) + 0.07 * fold) * (b.swim ? 1 : 0.4));
   }
 
   function awake() { // the power wakes: a ring opens around the mascot

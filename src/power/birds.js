@@ -1,226 +1,202 @@
-// The six mascots: five birds on one skeleton, and a shark that swims in the air. Silhouette, plates, beak, wings and tail are their own.
-import { Kit, mix } from './kit.js';
+// The six mascots: five birds on one skeleton, and a shark (shark.js). The birds are drawn from arte/fichas/v2: superbikes with wings,
+// faceted fairings, carbon and exposed suspension. They fly on their wings alone: the grilles are cooling fins, no engine anywhere.
+import { mix } from './kit.js';
+import { Plumage } from './plumage.js';
 import { SLOT as S } from './palette.js';
+import { buildShark } from './shark.js';
 
 export const BONE = { body: 0, neck: 1, head: 2, jaw: 3, wingR: 4, midR: 5, tipR: 6, wingL: 7, midL: 8, tipL: 9, tail: 10, legs: 11,
   spine1: 5, spine2: 6, pelvicR: 8, pelvicL: 9, caudal: 11 }; // the shark has a jointed spine where the birds have wing tips
 export const BONES = 12;
-const B = BONE, rad = Math.PI / 180, lerp = (a, b, t) => a + (b - a) * t;
+const B = BONE, TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
 
-// w: { S, E, W, H } joints of the right wing; hand / arm / near: rows of blades { n, L:[first, last], w, a:[deg from +X towards +Z] }
-function wings(k, w) {
-  for (const q of [1, -1]) {
-    const m = (p) => [p[0] * q, p[1], p[2]], up = [0, 1, 0];
-    const [b0, b1, b2] = q > 0 ? [B.wingR, B.midR, B.tipR] : [B.wingL, B.midL, B.tipL];
-    const SH = m(w.S), E = m(w.E), W = m(w.W), H = m(w.H);
-    const row = (o, from, to, bone, y, flex) => {
-      for (let i = 0; i < o.n; i++) {
-        const t = o.n > 1 ? i / (o.n - 1) : 0, a = lerp(o.a[0], o.a[1], Math.pow(t, o.curve || 1)) * rad, p = mix(from, to, t);
-        k.feather([p[0], p[1] + y - i * 0.0016, p[2]], [Math.cos(a) * q, 0, Math.sin(a)], up, lerp(o.L[0], o.L[1], Math.pow(t, o.lc || 1)), o.w, o.slots, bone,
-          { shape: o.shape || 'point', bend: (o.bend || 0) * q, droop: o.droop ?? 0.04, flex, spine: o.spine && i % 2 === 0, seg: o.seg || 5 });
-      }
-    };
-    // flight feathers, then two rows of covering plates, each a little higher
-    row({ ...w.hand, spine: true }, H, W, b2, 0, [0.25, 1]);
-    row(w.arm, W, E, b1, 0.002, [0, 0.55]);
-    row(w.near, E, SH, b0, 0.004, [0, 0.3]);
-    const c = w.cover, short = (o, f, n, slots) => ({ ...o, n, L: o.L.map((l) => l * f), slots, shape: 'round', w: o.w * 1.12, seg: 3, droop: 0.035 });
-    row(short(w.hand, c[0], Math.max(4, w.hand.n - 3), c[2]), H, W, b2, 0.016, [0.1, 0.3]); row(short(w.arm, c[0], w.arm.n - 1, c[2]), W, E, b1, 0.018, [0, 0.2]); row(short(w.near, c[0], w.near.n, c[2]), E, SH, b0, 0.02, [0, 0]);
-    row(short(w.hand, c[1], 4, c[3]), H, W, b2, 0.03, [0, 0]); row(short(w.arm, c[1], w.arm.n - 2, c[3]), W, E, b1, 0.032, [0, 0]); row(short(w.near, c[1], w.near.n - 1, c[3]), E, SH, b0, 0.034, [0, 0]);
-    // arm: armoured leading edge, pistons, joints
-    const r = w.r || 0.036, arm = (a, b, r0, r1, bone, s) => k.loft([0, 0.12, 0.55, 1].map((t) => ({ c: mix(a, b, t), rx: lerp(r0, r1, t) * (t === 0 ? 0.6 : 1), ry: lerp(r0, r1, t) * (t === 0 ? 0.5 : 0.85) })), s, bone, { sides: 8 });
-    arm(SH, E, r * 1.3, r, b0, S.main); arm(E, W, r, r * 0.8, b1, w.edge ?? S.main); arm(W, H, r * 0.8, r * 0.3, b2, w.edge ?? S.main);
-    const add = (p) => [p[0], p[1] - 0.03, p[2] + 0.045];
-    k.rod(add(mix(SH, E, 0.1)), add(mix(SH, E, 0.6)), 0.014, 0.014, S.dark, b0, 6); k.rod(add(mix(SH, E, 0.55)), add(E), 0.008, 0.008, S.metal, b0, 6);
-    k.rod(add(mix(E, W, 0.1)), add(mix(E, W, 0.6)), 0.012, 0.012, S.dark, b1, 6); k.rod(add(mix(E, W, 0.55)), add(W), 0.007, 0.007, S.metal, b1, 6);
-    k.joint(SH, [0, 0, 1], r * 1.5, b0); k.joint(E, [0, 1, 0], r * 1.15, b1); k.joint(W, [0, 1, 0], r * 0.95, b2);
-  }
-}
+// half cross sections [x, y, rake]; strips of the body: 0 spine, 1 back, 2 shoulder, 3 flank, 4 breast, 5 keel
+const BODY = [[0, 1, 0.045], [0.24, 0.98, 0.030], [0.74, 0.66, 0.005], [1, 0.16, -0.015], [0.86, -0.36, -0.008], [0.42, -0.84, 0.020], [0, -1.02, 0.045]];
+const HEAD = [[0, 1], [0.40, 0.97], [0.98, 0.52], [1, -0.18], [0.62, -0.82], [0, -1]]; // 0 crown, 1 brow, 2 cheek, 3 jaw, 4 throat
+const E3 = (q, p) => [p[0] * q, p[1], p[2]];
 
-function tail(k, { n, L, w, spread, z, y = 0.02, slots, shape = 'point', lc = 1, layers = 1, droop = 0.02 }) {
-  for (let r = 0; r < layers; r++) for (let i = 0; i < n; i++) {
-    const t = n > 1 ? (i / (n - 1)) * 2 - 1 : 0, a = t * spread * rad, e = Math.abs(t);
-    k.feather([t * 0.05, y - e * 0.016 + r * 0.014, z], [Math.sin(a), 0.02, Math.cos(a)], [0, 1, 0], lerp(L[0], L[1], Math.pow(e, lc)) * (r ? 0.45 : 1), w * (r ? 1.1 : 1), r ? [S.second] : slots, B.tail, { shape, droop, flex: [0, 0.35], seg: 6 });
-  }
+// LED headlight: a narrow slit that falls towards the bill, in a dark bezel. z0 rear end, z1 front end (more negative), s0 height on the cheek
+function led(k, at, q, z0, z1, s0, w = 0.20, fall = 0.34) {
+  const P = (e, f) => [[z0 + e, s0 - f], [z1 - e, s0 + fall - f * 0.6], [z1 - e * 0.6, s0 + fall + w * 0.9 + f], [lerp(z0, z1, 0.35), s0 + w + f + fall * 0.35]];
+  k.badge(at, q, P(0.010, 0.09), S.dark, B.head, { h: 0.003, k: 0.6 }); k.badge(at, q, P(0, 0), S.eye, B.head, { h: 0.0055 });
 }
-function eyes(k, x, y, z, r, tilt = 0.25) {
-  for (const q of [1, -1]) { const n = [q, tilt, -0.35]; k.disc([q * x, y, z], n, r * 1.5, S.dark, B.head); k.disc([q * (x + 0.006), y + 0.002, z - 0.002], n, r, S.eye, B.head); }
-}
-// curved beak: path of [z, y, rx, ry]
-const beak = (k, path, slot, bone, sides = 9) => k.loft(path.map(([z, y, rx, ry]) => ({ c: [0, y, z], rx, ry })), slot, bone, { sides });
-function vents(k, y, z, x = 0.05, r = 0.026) { // small thrusters under the tail
-  for (const q of [1, -1]) { k.rod([q * x, y, z - 0.1], [q * x, y, z], r, r * 1.25, S.metal, B.body, 9); k.disc([q * x, y, z + 0.002], [0, 0, 1], r, S.glow, B.body); }
-}
-function talons(k, y, z, len, claw, slot = S.beak) {
+// swept horn over the eye, like the edge of a visor
+const horn = (k, q, P, slot, th = 0.012, up = [0.45, 1, 0]) => k.slab(P.map((p) => E3(q, p)), [up[0] * q, up[1], up[2]], th, slot, B.head, { crown: 0.008 });
+// pinstripe along one strip of a fairing
+const stripe = (k, at, z0, z1, s0, s1, w, slot, bone = B.body) => { for (const q of [1, -1]) k.badge(at, q, [[z0, s0], [z1, s1], [z1, s1 + w], [z0, s0 + w]], slot, bone, { h: 0.003, rim: slot }); };
+
+// armoured thigh on a swingarm, shank, piston and foot, folded back under the tail in flight
+function claws(k, { hip, knee, foot, r, toe, thigh, trim = S.second, shank, claw }) {
   for (const q of [1, -1]) {
-    const a = [q * 0.075, y, z], b = [q * 0.085, y - len * 0.45, z + len * 0.75];
-    k.rod(a, b, 0.022, 0.014, S.metal, B.legs); k.ball(b, 0.022, S.dark, B.legs, 7);
-    for (const [dx, dz] of [[-0.5, 0.9], [0, 1.1], [0.5, 0.9], [0, -0.5]]) { const m = [b[0] + dx * claw * 0.6, b[1] - claw * 0.25, b[2] + dz * claw * 0.6]; k.rod(b, m, 0.012, 0.010, slot, B.legs, 6); k.rod(m, [m[0] + dx * claw * 0.2, m[1] - claw * 0.55, m[2] + dz * claw * 0.25], 0.010, 0.001, S.dark, B.legs, 6); }
+    const H = E3(q, hip), K = E3(q, knee), F = E3(q, foot), P = (t, a, b, w, h) => { const c = mix(a, b, t); return [c[2], c[1], w, h, c[0]]; };
+    k.prism([P(-0.15, H, K, r * 0.7, r * 0.8), P(0.22, H, K, r * 1.02, r * 1.2), P(0.62, H, K, r * 0.9, r * 1.0), P(0.92, H, K, r * 0.55, r * 0.6)], (i, j) => (i === 2 && j < 3 ? trim : thigh), B.legs, { caps: true });
+    k.hinge(K, [1, 0, 0], r * 0.50, B.legs); k.prism([P(0.05, K, F, r * 0.36, r * 0.42), P(0.5, K, F, r * 0.30, r * 0.34), P(1, K, F, r * 0.24, r * 0.26)], shank, B.legs, { sides: 5 }); k.fork([K[0], K[1] - r * 0.45, K[2] + r * 0.1], [F[0], F[1] - r * 0.28, F[2] - r * 0.2], r * 0.17, B.legs); k.hinge(F, [1, 0, 0], r * 0.32, B.legs);
+    for (const [dx, dy, dz] of [[-0.55, -0.35, 0.8], [0, -0.35, 1], [0.55, -0.35, 0.8], [0, -0.85, -0.25]]) { // toes half closed
+      const l = Math.hypot(dx, dy, dz), a = [F[0] + (dx / l) * toe * 0.7, F[1] + (dy / l) * toe * 0.7, F[2] + (dz / l) * toe * 0.7], b = [a[0] + dx * toe * 0.2, a[1] - toe * 0.42, a[2] + dz * toe * 0.42], c = [b[0], b[1] - toe * 0.50, b[2] - toe * 0.10];
+      k.rod(F, a, r * 0.22, r * 0.18, shank, B.legs, 5); k.rod(a, b, r * 0.19, r * 0.15, shank, B.legs, 5); k.rod(b, c, r * 0.15, 0.001, claw, B.legs, 5);
+    }
   }
+}
+// ring of swept blades around an axis: ruffs and manes. y, r: centre and radii; tilt: how far they stand off
+function ruff(k, bone, n, z, y, rx, ry, L, W, tilt, slot, { turn = 0, from = -1.1, shape = 'chisel', tip = null } = {}) {
+  for (let i = 0; i < n; i++) { const a = ((i + turn) / n) * TAU + Math.PI / 2, x = Math.cos(a), v = Math.sin(a); if (v < from) continue; k.blade([x * rx, y + v * ry, z], [x * tilt, v * tilt, 1], [x, v, 0], L, W, { slots: [slot], tip, shape, bone, base: 0.75, q: x < 0 ? -1 : 1, ridge: 0.30 }); }
 }
 
 const BIRDS = {
-  // Crane: long neck stretched ahead, long legs trailing, wide elegant wings, crown lamp
+  // Kaze's crane: black blades, crimson nape and crest, gold forks; long neck ahead, long legs trailing
   grou() {
-    const k = new Kit();
-    k.armour([[-0.34, 0.03, 0.05, 0.05], [-0.22, 0.02, 0.105, 0.105], [-0.06, 0, 0.135, 0.13], [0.12, 0, 0.12, 0.115], [0.28, 0.015, 0.075, 0.07], [0.38, 0.03, 0.04, 0.035]], [S.main, S.main, S.second, S.main, S.main], S.main, B.body, { seam: [1, 3] });
-    const neck = (t) => [0, 0.03 + Math.sin(t * Math.PI) * -0.03 + t * 0.10, -0.32 - t * 0.44];
-    for (let i = 0; i < 8; i++) { const a = neck(i / 8), b = neck((i + 1) / 8), r = lerp(0.046, 0.027, i / 7); k.loft([{ c: a, rx: r * 0.85, ry: r * 0.85 }, { c: mix(a, b, 0.8), rx: r * 1.06, ry: r * 1.06 }, { c: b, rx: r * 0.7, ry: r * 0.7 }], i % 4 === 3 ? S.metal : i > 4 ? S.dark : S.main, B.neck, { sides: 9 }); }
-    k.armour([[-0.90, 0.118, 0.02, 0.018], [-0.86, 0.132, 0.036, 0.036], [-0.79, 0.135, 0.042, 0.042], [-0.735, 0.13, 0.026, 0.026]], [S.main, S.face, S.main], S.dark, B.head, { sides: 10 });
-    k.disc([0, 0.181, -0.825], [0, 1, 0.15], 0.032, S.glow, B.head, 10, 1.5);
-    beak(k, [[-0.88, 0.128, 0.016, 0.014], [-1.0, 0.118, 0.010, 0.009], [-1.14, 0.104, 0.001, 0.001]], S.beak, B.head); beak(k, [[-0.88, 0.110, 0.014, 0.010], [-1.0, 0.104, 0.008, 0.006], [-1.12, 0.098, 0.001, 0.001]], S.beak, B.jaw);
-    eyes(k, 0.036, 0.142, -0.85, 0.010);
-    const J = { S: [0.11, 0.07, -0.14], E: [0.46, 0.09, -0.25], W: [0.88, 0.09, -0.24], H: [1.10, 0.09, -0.14] };
-    wings(k, { ...J,
-      hand: { n: 9, L: [0.70, 0.46], w: 0.043, a: [14, 80], slots: [S.flight, S.flight, S.flight, S.tip], shape: 'slot', bend: 0.05 },
-      arm: { n: 8, L: [0.46, 0.44], w: 0.045, a: [82, 92], slots: [S.flight, S.flight, S.second] },
-      near: { n: 5, L: [0.44, 0.34], w: 0.048, a: [92, 96], slots: [S.flight, S.second] }, cover: [0.55, 0.3, [S.main], [S.main, S.second]], r: 0.03 });
-    tail(k, { n: 7, L: [0.30, 0.22], w: 0.036, spread: 26, z: 0.32, slots: [S.main, S.flight, S.second] });
-    for (const q of [1, -1]) { // legs held straight behind
-      k.rod([q * 0.05, -0.05, 0.2], [q * 0.045, -0.055, 0.5], 0.020, 0.012, S.metal, B.legs); k.joint([q * 0.045, -0.055, 0.5], [1, 0, 0], 0.017, B.legs); k.rod([q * 0.045, -0.055, 0.5], [q * 0.035, -0.045, 0.88], 0.010, 0.007, S.dark, B.legs);
-      for (const d of [-0.04, 0, 0.04]) k.rod([q * 0.035, -0.045, 0.88], [q * 0.035 + d, -0.05, 1.02], 0.007, 0.002, S.metal, B.legs, 5);
+    const k = new Plumage(), at = k.cowl([[-0.40, 0.045, 0.052, 0.060], [-0.31, 0.030, 0.100, 0.104], [-0.16, 0.008, 0.134, 0.140], [0.00, 0.000, 0.124, 0.128], [0.02, 0.002, 0.112, 0.114], [0.17, 0.014, 0.086, 0.082], [0.19, 0.018, 0.076, 0.072], [0.38, 0.040, 0.030, 0.026]], BODY, B.body,
+      { panels: [[0, 1], [1, 3], [4, 5], [6, 7]], slot: (j, p) => (p === 0 && j < 2 ? S.second : p === 3 && j === 2 ? S.second : j === 5 || (p === 2 && j < 1) ? S.dark : S.main) });
+    stripe(k, at, -0.28, -0.03, 1.15, 1.75, 0.13, S.metal); stripe(k, at, -0.29, -0.10, 4.10, 4.55, 0.12, S.metal); stripe(k, at, 0.05, 0.16, 1.3, 1.6, 0.14, S.metal);
+    for (const q of [1, -1]) { k.louvres(at, q, -0.25, -0.12, 3.25, 3.80, 4, B.body, S.main); k.fork([q * 0.070, 0.105, 0.03], [q * 0.050, 0.085, 0.20], 0.012, B.body); }
+    // neck: carbon vertebrae, flared like stacked collars, in a shallow S
+    const N = (t) => [-0.34 - t * 0.44, 0.045 + t * 0.085 - Math.sin(t * Math.PI) * 0.030];
+    for (let i = 0; i < 9; i++) { const [z0, y0] = N(i / 9), [z1, y1] = N((i + 1) / 9), r = lerp(0.050, 0.027, Math.pow(i / 8, 0.7)); k.prism([[z0 + 0.010, y0, r * 1.10, r * 1.16], [z1 + 0.006, y1, r * 0.80, r * 0.84]], (_, j) => (i === 0 && (j === 0 || j === 5) ? S.second : i % 3 === 2 ? S.dark : S.main), B.neck, { sides: 6, caps: true }); }
+    for (const q of [1, -1]) k.rod([q * 0.030, 0.016, -0.38], [q * 0.020, 0.080, -0.70], 0.0055, 0.0045, S.metal, B.neck, 5);
+    const hd = k.cowl([[-0.752, 0.126, 0.026, 0.028], [-0.79, 0.136, 0.041, 0.043], [-0.85, 0.138, 0.043, 0.044], [-0.905, 0.130, 0.027, 0.028]], HEAD, B.head, { slot: (j) => (j < 1 ? S.second : j === 2 ? S.face : S.main) });
+    for (const q of [1, -1]) { led(k, hd, q, -0.832, -0.900, 2.16, 0.26, 0.24); k.hinge([q * 0.040, 0.134, -0.795], [1, 0, 0], 0.013, B.head); }
+    k.slab([[0, 0.168, -0.900], [0.026, 0.176, -0.850], [0.030, 0.186, -0.780], [0, 0.206, -0.690], [-0.030, 0.186, -0.780], [-0.026, 0.176, -0.850]], [0, 1, 0.15], 0.012, S.second, B.head, { crown: 0.010, rim: S.dark }); // crest
+    k.prism([[-0.895, 0.134, 0.021, 0.018], [-0.99, 0.122, 0.012, 0.011], [-1.17, 0.094, 0.001, 0.001]], S.beak, B.head, { sides: 6 }); k.prism([[-0.895, 0.112, 0.016, 0.009], [-1.0, 0.106, 0.009, 0.006], [-1.15, 0.090, 0.001, 0.001]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    const J = { S: [0.115, 0.080, -0.17], E: [0.40, 0.100, -0.12], W: [0.76, 0.120, -0.32], H: [1.00, 0.115, -0.40] };
+    k.wing({ ...J, r: 0.028, n: [10, 10, 4], chord: [1.1, 1.9],
+      ang: [[0, -12], [0.3, 6], [0.7, 34], [1, 58], [1.5, 79], [2, 89], [3, 97]], len: [[0, 0.70], [0.35, 0.76], [0.8, 0.64], [1, 0.54], [2, 0.44], [3, 0.34]],
+      primary: { W: 0.047, shape: 'katana', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.046, slots: [S.flight], tip: S.tip },
+      rows: [{ n: 15, f: 0.48, W: 0.060, y: 0.012, back: 0.04, slots: [S.main] }, { n: 11, f: 0.21, W: 0.070, y: 0.024, back: 0.045, slots: [S.main], s: [0.35, 2.9] }, { n: 13, f: 0.55, W: 0.066, y: -0.014, slots: [S.main], tip: S.second, droop: 0.08 }, { n: 9, f: 0.28, W: 0.078, y: -0.026, droop: 0.05, slots: [S.dark] }],
+      arm: { fore: S.main, stripe: S.second, hand: S.metal, nose: S.main, handNose: S.metal, tube: S.metal, spring: S.second, joint: S.metal } }, B);
+    k.fan({ n: 9, L: [0.36, 0.27], W: 0.036, spread: 27, z: 0.31, y: 0.03, slots: [S.main, S.flight], tip: S.tip, covers: [S.main], shape: 'katana' }, B.tail);
+    for (const q of [1, -1]) { // legs held straight behind, pistons along the bone
+      k.prism([[0.05, -0.050, 0.030, 0.034, q * 0.058], [0.14, -0.064, 0.036, 0.040, q * 0.058], [0.30, -0.066, 0.017, 0.020, q * 0.052], [0.36, -0.064, 0.012, 0.013, q * 0.050]], (i, j) => (i === 1 && j < 3 ? S.metal : S.main), B.legs);
+      k.prism([[0.35, -0.064, 0.012, 0.014, q * 0.050], [0.58, -0.064, 0.009, 0.010, q * 0.047]], S.dark, B.legs, { sides: 5 }); k.fork([q * 0.050, -0.048, 0.36], [q * 0.047, -0.050, 0.57], 0.0065, B.legs); k.hinge([q * 0.047, -0.062, 0.585], [1, 0, 0], 0.020, B.legs);
+      k.prism([[0.59, -0.062, 0.011, 0.012, q * 0.047], [0.72, -0.060, 0.008, 0.009, q * 0.045], [0.90, -0.056, 0.009, 0.009, q * 0.042]], S.main, B.legs, { sides: 5 }); k.hinge([q * 0.042, -0.056, 0.905], [1, 0, 0], 0.013, B.legs);
+      for (const d of [-0.045, 0, 0.045]) { const m = [q * 0.042 + d, -0.058, 0.965]; k.rod([q * 0.042, -0.056, 0.905], m, 0.0068, 0.0055, S.main, B.legs, 5); k.rod(m, [q * 0.042 + d * 1.5, -0.075, 1.03], 0.0055, 0.0008, S.metal, B.legs, 5); }
     }
-    vents(k, 0.0, 0.40, 0.035, 0.018);
-    return { kit: k, pivots: { neck: [0, 0.03, -0.32], head: [0, 0.13, -0.74], jaw: [0, 0.11, -0.86], ...J, tail: [0, 0.02, 0.32], legs: [0, -0.05, 0.2] }, beak: [0, 0.10, -1.14],
-      pose: { rate: 1.9, amp: 0.62, dihedral: 0.10, sweep: 0.10, attackSweep: 0.34, scale: 0.94 } };
+    return { kit: k, pivots: { neck: [0, 0.04, -0.34], head: [0, 0.128, -0.77], jaw: [0, 0.114, -0.89], ...J, tail: [0, 0.03, 0.31], legs: [0, -0.05, 0.12] }, beak: [0, 0.094, -1.17],
+      pose: { rate: 1.35, amp: 0.86, down: 0.42, fold: 0.42, droop: 0.95, lag: 0.55, flex: 0.15, bob: 0.055, glide: 0.45, dihedral: 0.10, sweep: 0.10, attackSweep: 0.34, scale: 0.94 } };
   },
-  // Macaw: big hooked bill, white mask, banded wings, very long tail streamers
+  // Arara's macaw: green fairings with yellow edges, graphite blades, steel bill, long stepped tail
   arara() {
-    const k = new Kit();
-    k.armour([[-0.36, 0.05, 0.07, 0.075], [-0.24, 0.035, 0.115, 0.12], [-0.08, 0.01, 0.135, 0.135], [0.10, 0.0, 0.115, 0.11], [0.26, 0.01, 0.075, 0.07], [0.38, 0.02, 0.045, 0.04]], [S.main, S.main, S.main, S.flight, S.flight], S.second, B.body, { seam: [1, 3] });
-    k.loft([{ c: [0, 0.045, -0.30], rx: 0.085, ry: 0.09 }, { c: [0, 0.075, -0.42], rx: 0.09, ry: 0.10 }, { c: [0, 0.095, -0.48], rx: 0.07, ry: 0.08 }], (s, f) => (f > 0.55 && f < 0.95 ? S.second : S.main), B.neck, { sides: 12 });
-    k.armour([[-0.68, 0.10, 0.045, 0.055], [-0.62, 0.115, 0.083, 0.092], [-0.52, 0.12, 0.097, 0.103], [-0.43, 0.10, 0.075, 0.085]], [S.main], S.second, B.head, { sides: 14 });
-    for (const q of [1, -1]) { k.disc([q * 0.094, 0.105, -0.595], [q, 0.12, -0.42], 0.055, S.face, B.head, 12); for (let i = 0; i < 3; i++) k.rod([q * 0.099, 0.082 - i * 0.012, -0.575], [q * 0.089, 0.080 - i * 0.012, -0.635], 0.0028, 0.0028, S.dark, B.head, 4); k.disc([q * 0.102, 0.122, -0.60], [q, 0.15, -0.4], 0.019, S.dark, B.head); k.disc([q * 0.106, 0.123, -0.602], [q, 0.15, -0.4], 0.013, S.eye, B.head); }
-    for (let i = 0; i < 3; i++) k.feather([(i - 1) * 0.03, 0.205, -0.56], [(i - 1) * 0.12, 0.35, 1], [0, 1, 0], 0.16 - Math.abs(i - 1) * 0.03, 0.022, [S.main, S.tip], B.head, { seg: 3 });
-    beak(k, [[-0.64, 0.115, 0.055, 0.060], [-0.72, 0.125, 0.046, 0.054], [-0.79, 0.095, 0.034, 0.042], [-0.825, 0.04, 0.020, 0.026], [-0.82, -0.02, 0.003, 0.004]], S.beak, B.head, 10);
-    beak(k, [[-0.63, 0.045, 0.045, 0.030], [-0.70, 0.030, 0.036, 0.026], [-0.755, 0.035, 0.012, 0.010]], S.dark, B.jaw, 9);
-    const J = { S: [0.12, 0.08, -0.16], E: [0.40, 0.09, -0.29], W: [0.74, 0.09, -0.27], H: [0.95, 0.09, -0.14] };
-    wings(k, { ...J,
-      hand: { n: 9, L: [0.66, 0.40], w: 0.044, a: [22, 80], slots: [S.flight, S.flight, S.flight, S.tip], bend: 0.10 },
-      arm: { n: 8, L: [0.40, 0.40], w: 0.044, a: [82, 92], slots: [S.flight, S.flight, S.tip] },
-      near: { n: 4, L: [0.40, 0.34], w: 0.048, a: [92, 98], slots: [S.flight, S.flight, S.tip] }, cover: [0.60, 0.34, [S.second], [S.main]] });
-    tail(k, { n: 9, L: [1.02, 0.36], w: 0.034, spread: 13, z: 0.32, lc: 0.8, slots: [S.main, S.flight, S.flight, S.second, S.tip], layers: 2, droop: 0.05 });
-    talons(k, -0.08, 0.08, 0.14, 0.06, S.dark); vents(k, -0.035, 0.36, 0.045, 0.022);
-    return { kit: k, pivots: { neck: [0, 0.04, -0.32], head: [0, 0.10, -0.46], jaw: [0, 0.06, -0.62], ...J, tail: [0, 0.02, 0.32], legs: [0, -0.08, 0.08] }, beak: [0, 0.03, -0.84],
-      pose: { rate: 3.0, amp: 0.66, dihedral: 0.06, sweep: 0.16, attackSweep: 0.42, scale: 1.0 } };
+    const k = new Plumage(), at = k.cowl([[-0.38, 0.055, 0.088, 0.092], [-0.29, 0.036, 0.122, 0.128], [-0.14, 0.008, 0.138, 0.144], [0.00, 0.000, 0.122, 0.128], [0.02, 0.002, 0.098, 0.100], [0.13, 0.010, 0.080, 0.080], [0.15, 0.012, 0.084, 0.080], [0.28, 0.030, 0.060, 0.052], [0.42, 0.040, 0.020, 0.018]], BODY, B.body,
+      { panels: [[0, 1], [1, 3], [4, 5], [6, 8]], slot: (j, p) => (p === 2 ? S.dark : j === 5 || (j === 4 && p > 1) ? S.dark : S.main) });
+    stripe(k, at, -0.34, -0.05, 0.40, 0.55, 0.40, S.second); stripe(k, at, -0.27, -0.14, 4.02, 4.10, 0.13, S.second); stripe(k, at, 0.17, 0.34, 1.05, 1.1, 0.16, S.second);
+    for (const q of [1, -1]) { k.louvres(at, q, -0.21, -0.07, 1.25, 1.85, 4, B.body, S.main); k.louvres(at, q, -0.24, -0.09, 3.25, 3.85, 4, B.body, S.main); k.fork([q * 0.088, 0.045, -0.01], [q * 0.070, 0.050, 0.16], 0.013, B.body); k.hinge([q * 0.092, 0.040, 0.0], [1, 0, 0], 0.020, B.body); }
+    // neck: stacked scales over a carbon core
+    k.prism([[-0.31, 0.050, 0.092, 0.094], [-0.46, 0.092, 0.080, 0.084]], S.dark, B.neck, { sides: 8 });
+    for (let r = 0; r < 3; r++) { const z = -0.45 + r * 0.055, y = 0.098 - r * 0.018; for (const t of [0, 0.42, -0.42, 0.84, -0.84]) { const a = Math.PI / 2 + t * 1.25, x = Math.cos(a), v = Math.sin(a), R = 0.090 + r * 0.007; k.blade([x * R * 0.92, y + v * R, z - 0.03], [x * 0.22, v * 0.22, 1], [x, v, 0], 0.098, 0.040, { slots: [Math.abs(t) > 0.8 ? S.second : S.main], shape: 'plate', bone: B.neck, base: 0.8, q: x < 0 ? -1 : 1 }); } }
+    const hd = k.cowl([[-0.42, 0.098, 0.072, 0.078], [-0.47, 0.114, 0.090, 0.098], [-0.56, 0.122, 0.094, 0.102], [-0.635, 0.114, 0.076, 0.086], [-0.68, 0.106, 0.050, 0.060]], HEAD, B.head, { slot: (j) => (j < 2 ? S.main : j === 2 ? S.face : j === 3 ? S.face : S.dark) });
+    for (const q of [1, -1]) {
+      led(k, hd, q, -0.560, -0.660, 2.14, 0.22, 0.22); k.badge(hd, q, [[-0.455, 2.12], [-0.545, 2.24], [-0.560, 2.62], [-0.520, 2.95], [-0.455, 2.80]], S.second, B.head, { h: 0.010 }); // yellow cheek guard
+      horn(k, q, [[0.030, 0.196, -0.665], [0.070, 0.178, -0.655], [0.098, 0.186, -0.540], [0.092, 0.226, -0.400], [0.048, 0.224, -0.500]], S.main, 0.012, [0.5, 1, 0]);
+    }
+    k.slab([[0, 0.200, -0.675], [0.036, 0.206, -0.62], [0.040, 0.226, -0.52], [0, 0.258, -0.38], [-0.040, 0.226, -0.52], [-0.036, 0.206, -0.62]], [0, 1, -0.12], 0.010, S.main, B.head, { crown: 0.012, rim: S.second }); // crest
+    k.prism([[-0.650, 0.126, 0.056, 0.058], [-0.725, 0.140, 0.048, 0.056], [-0.790, 0.114, 0.036, 0.046], [-0.826, 0.060, 0.022, 0.030], [-0.822, -0.034, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.640, 0.050, 0.048, 0.034], [-0.710, 0.036, 0.038, 0.030], [-0.780, 0.056, 0.004, 0.006]], S.beak, B.jaw, { sides: 6, k: 0.7 });
+    const J = { S: [0.130, 0.085, -0.18], E: [0.36, 0.100, -0.13], W: [0.66, 0.110, -0.32], H: [0.88, 0.105, -0.38] };
+    k.wing({ ...J, r: 0.032, n: [10, 10, 4], chord: [1.15, 2.6],
+      ang: [[0, -4], [0.3, 10], [0.7, 34], [1, 57], [1.5, 78], [2, 89], [3, 97]], len: [[0, 0.64], [0.3, 0.68], [0.8, 0.58], [1, 0.52], [2, 0.42], [3, 0.36]],
+      primary: { W: 0.043, shape: 'katana', slots: [S.flight], bend: 0.05 }, secondary: { W: 0.046, slots: [S.flight] },
+      rows: [{ n: 16, f: 0.50, W: 0.052, y: 0.012, back: 0.04, slots: [S.main], tip: (s) => (s > 0.9 ? S.tip : null) }, { n: 11, f: 0.26, W: 0.066, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.54, W: 0.060, y: -0.014, slots: [S.main], tip: S.tip, droop: 0.08 }, { n: 9, f: 0.30, W: 0.076, y: -0.027, droop: 0.05, slots: [S.dark] }],
+      arm: { upper: S.main, fore: S.main, hand: S.main, nose: S.main, tube: S.metal, spring: S.second, joint: S.metal } }, B);
+    k.fan({ n: 9, L: [1.06, 0.34], W: 0.033, spread: 13, z: 0.32, y: 0.034, x: 0.048, lc: 0.85, shape: 'katana', slots: (e) => (e < 0.1 ? [S.flight] : e < 0.3 ? [S.flight, S.main] : e < 0.6 ? [S.second] : [S.main]), tip: (e) => (e < 0.3 ? S.main : null), covers: [S.main], coverL: 0.30, droop: 0.05 }, B.tail);
+    claws(k, { hip: [0.068, -0.075, 0.03], knee: [0.086, -0.128, 0.13], foot: [0.080, -0.118, 0.225], r: 0.044, toe: 0.055, thigh: S.main, shank: S.metal, claw: S.dark });
+    return { kit: k, pivots: { neck: [0, 0.045, -0.32], head: [0, 0.10, -0.47], jaw: [0, 0.07, -0.64], ...J, tail: [0, 0.03, 0.32], legs: [0, -0.085, 0.03] }, beak: [0, 0.0, -0.84], tuck: 0.05,
+      pose: { rate: 2.7, amp: 0.74, down: 0.46, fold: 0.34, droop: 0.75, lag: 0.45, flex: 0.11, bob: 0.030, glide: 0.12, dihedral: 0.08, sweep: 0.14, attackSweep: 0.30, scale: 1.0 } };
   },
-  // Falcon: short and dense, scythe wings, dark hood with moustache, barred tail, intakes
+  // Fulmine's peregrine: red panels with cooling fins, carbon spine, horned visor, graphite scythes dipped in red
   falcao() {
-    const k = new Kit();
-    k.armour([[-0.36, 0.03, 0.06, 0.06], [-0.24, 0.02, 0.125, 0.115], [-0.06, 0, 0.145, 0.13], [0.12, 0, 0.115, 0.10], [0.28, 0.01, 0.07, 0.06], [0.40, 0.02, 0.045, 0.035]], [S.main, S.main, S.second, S.main, S.main], [S.face, S.main], B.body, { seam: [2], sides: 12 });
-    k.armour([[-0.60, 0.055, 0.035, 0.035], [-0.55, 0.075, 0.074, 0.070], [-0.45, 0.075, 0.086, 0.078], [-0.33, 0.045, 0.085, 0.075]], [S.face, S.face, S.main], [S.metal, S.metal, S.main], B.head, { sides: 12 });
+    const k = new Plumage(), at = k.cowl([[-0.40, 0.044, 0.082, 0.080], [-0.30, 0.026, 0.138, 0.130], [-0.14, 0.002, 0.156, 0.148], [0.02, 0.000, 0.134, 0.124], [0.04, 0.002, 0.112, 0.102], [0.17, 0.014, 0.082, 0.072], [0.19, 0.016, 0.086, 0.074], [0.42, 0.040, 0.022, 0.018]], BODY, B.body,
+      { panels: [[0, 1], [1, 3], [4, 5], [6, 7]], slot: (j, p) => (j === 0 && p < 3 ? S.second : p === 2 && j < 3 ? S.second : j === 5 && p > 0 ? S.dark : S.main) });
     for (const q of [1, -1]) {
-      k.feather([q * 0.074, 0.075, -0.53], [q * 0.12, -1, -0.02], [q, 0, 0], 0.085, 0.022, [S.face], B.head, { seg: 3 }); k.feather([q * 0.05, 0.142, -0.55], [q * 0.35, 0.05, 1], [0, 1, 0], 0.13, 0.022, [S.main], B.head, { seg: 3 }); // moustache, brow
-      k.loft([{ c: [q * 0.115, 0.03, -0.27], rx: 0.032, ry: 0.040 }, { c: [q * 0.125, 0.04, -0.12], rx: 0.040, ry: 0.046 }, { c: [q * 0.10, 0.045, 0.08], rx: 0.022, ry: 0.026 }], S.metal, B.body, { sides: 9 }); k.disc([q * 0.115, 0.03, -0.272], [0, 0, -1], 0.026, S.dark, B.body);
+      k.louvres(at, q, -0.22, -0.06, 1.25, 1.85, 5, B.body, S.main); k.louvres(at, q, -0.25, -0.09, 3.2, 3.85, 4, B.body, S.main); k.badge(at, q, [[-0.27, 4.2], [-0.20, 4.2], [-0.13, 4.75], [-0.17, 4.75]], S.dark, B.body, { k: 0.3 });
+      k.fork([q * 0.100, 0.040, 0.0], [q * 0.074, 0.045, 0.19], 0.013, B.body); k.shock([q * 0.094, -0.005, 0.02], [q * 0.070, 0.010, 0.17], 0.015, B.body, S.metal);
     }
-    eyes(k, 0.074, 0.088, -0.545, 0.016);
-    beak(k, [[-0.58, 0.068, 0.034, 0.034], [-0.635, 0.065, 0.024, 0.027], [-0.665, 0.04, 0.012, 0.016], [-0.665, 0.012, 0.002, 0.003]], S.beak, B.head); beak(k, [[-0.57, 0.036, 0.026, 0.014], [-0.63, 0.032, 0.010, 0.008]], S.beak, B.jaw);
-    const J = { S: [0.13, 0.06, -0.18], E: [0.36, 0.07, -0.34], W: [0.70, 0.07, -0.33], H: [0.98, 0.07, -0.12] };
-    wings(k, { ...J,
-      hand: { n: 10, L: [0.74, 0.30], w: 0.036, a: [36, 84], curve: 0.8, lc: 0.8, slots: [S.flight, S.flight, S.flight, S.tip], bend: 0.16 },
-      arm: { n: 8, L: [0.30, 0.30], w: 0.042, a: [86, 94], slots: [S.flight, S.tip] },
-      near: { n: 4, L: [0.30, 0.30], w: 0.050, a: [94, 100], slots: [S.flight, S.tip] }, cover: [0.62, 0.36, [S.second], [S.main]], r: 0.034 });
-    tail(k, { n: 8, L: [0.46, 0.42], w: 0.034, spread: 12, z: 0.34, slots: [S.main, S.flight, S.main, S.flight, S.main, S.tip], shape: 'round' });
-    talons(k, -0.08, 0.10, 0.13, 0.06); vents(k, -0.005, 0.43, 0.036, 0.024);
-    return { kit: k, pivots: { neck: [0, 0.03, -0.32], head: [0, 0.05, -0.36], jaw: [0, 0.04, -0.57], ...J, tail: [0, 0.02, 0.34], legs: [0, -0.08, 0.10] }, beak: [0, 0.03, -0.67],
-      pose: { rate: 3.8, amp: 0.46, dihedral: 0.04, sweep: 0.20, attackSweep: 0.62, scale: 1.02 } };
+    k.prism([[-0.31, 0.036, 0.104, 0.098], [-0.44, 0.070, 0.082, 0.078]], (_, j) => (j > 2 && j < 6 ? S.face : S.dark), B.neck, { sides: 8 });
+    for (let r = 0; r < 2; r++) for (const t of [0, 0.5, -0.5, 1, -1]) { const a = Math.PI / 2 + t * 1.35, x = Math.cos(a), v = Math.sin(a), R = 0.086 + r * 0.012; k.blade([x * R, 0.070 - r * 0.016 + v * R * 0.94, -0.455 + r * 0.07], [x * 0.24, v * 0.24, 1], [x, v, 0], 0.115, 0.050, { slots: [t ? S.main : S.second], shape: 'plate', bone: B.neck, base: 0.85, q: x < 0 ? -1 : 1 }); }
+    const hd = k.cowl([[-0.38, 0.066, 0.070, 0.066], [-0.43, 0.080, 0.090, 0.084], [-0.51, 0.088, 0.088, 0.082], [-0.575, 0.080, 0.066, 0.062], [-0.615, 0.070, 0.042, 0.042]], HEAD, B.head, { slot: (j) => (j < 2 ? S.second : j === 4 ? S.face : S.main) });
+    for (const q of [1, -1]) {
+      led(k, hd, q, -0.512, -0.604, 2.16, 0.27, 0.26);
+      horn(k, q, [[0.026, 0.126, -0.612], [0.056, 0.120, -0.610], [0.094, 0.144, -0.500], [0.112, 0.198, -0.325], [0.062, 0.178, -0.450]], S.main, 0.012, [0.7, 1, 0]);
+    }
+    k.prism([[-0.595, 0.078, 0.040, 0.038], [-0.645, 0.080, 0.030, 0.034], [-0.680, 0.054, 0.017, 0.022], [-0.686, 0.000, 0.001, 0.002]], (i) => (i > 1 ? S.dark : S.beak), B.head, { sides: 6 }); k.prism([[-0.59, 0.042, 0.030, 0.018], [-0.665, 0.040, 0.004, 0.004]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    const J = { S: [0.140, 0.075, -0.19], E: [0.37, 0.090, -0.16], W: [0.68, 0.098, -0.33], H: [0.92, 0.092, -0.31] };
+    k.wing({ ...J, r: 0.034, n: [10, 9, 4], chord: [1.2, 2.9],
+      ang: [[0, 24], [0.3, 33], [0.7, 52], [1, 68], [1.5, 83], [2, 91], [3, 98]], len: [[0, 0.84], [0.25, 0.82], [0.7, 0.62], [1, 0.50], [2, 0.38], [3, 0.33]],
+      primary: { W: 0.039, shape: 'scythe', slots: [S.flight], tip: (s) => (s > 0.35 ? S.tip : null), bend: 0.08 }, secondary: { W: 0.043, slots: [S.flight], tip: S.tip },
+      rows: [{ n: 15, f: 0.52, W: 0.056, y: 0.012, back: 0.04, slots: [S.flight] }, { n: 10, f: 0.30, W: 0.072, y: 0.024, back: 0.045, slots: [S.second], s: [0.3, 2.9] }, { n: 14, f: 0.56, W: 0.060, y: -0.014, slots: [S.flight], tip: S.tip, droop: 0.08 }, { n: 9, f: 0.32, W: 0.074, y: -0.027, droop: 0.05, slots: [S.main] }],
+      arm: { upper: S.main, fore: S.main, hand: S.main, nose: S.main, tube: S.metal, spring: S.metal, joint: S.metal } }, B);
+    k.fan({ n: 11, L: [0.52, 0.46], W: 0.040, spread: 26, z: 0.32, y: 0.03, slots: [S.flight], tip: S.tip, covers: [S.second], droop: 0.04 }, B.tail);
+    claws(k, { hip: [0.074, -0.075, 0.03], knee: [0.094, -0.130, 0.14], foot: [0.086, -0.115, 0.25], r: 0.050, toe: 0.062, thigh: S.main, trim: S.dark, shank: S.beak, claw: S.dark });
+    return { kit: k, pivots: { neck: [0, 0.035, -0.32], head: [0, 0.066, -0.40], jaw: [0, 0.048, -0.585], ...J, tail: [0, 0.03, 0.32], legs: [0, -0.085, 0.03] }, beak: [0, 0.02, -0.70], tuck: 0.03,
+      pose: { rate: 3.3, amp: 0.66, down: 0.45, fold: 0.44, droop: 0.70, lag: 0.40, flex: 0.09, bob: 0.024, glide: 0.35, dihedral: 0.05, sweep: 0.10, attackSweep: 0.34, scale: 1.02 } };
   },
-  // Eagle: broad plank wings with open fingers, white head with a mane, heavy bill and talons
+  // Liberty's eagle: navy cowls with twin silver stripes, billet arms, open graphite fingers, white swept helmet and tail
   aguia() {
-    const k = new Kit();
-    k.armour([[-0.38, 0.04, 0.08, 0.08], [-0.24, 0.02, 0.145, 0.135], [-0.04, 0, 0.165, 0.15], [0.16, 0, 0.135, 0.12], [0.32, 0.015, 0.085, 0.075], [0.42, 0.025, 0.055, 0.045]], [S.main, S.main, S.second, S.main, S.main], S.main, B.body, { seam: [1, 3] });
-    k.loft([{ c: [0, 0.03, -0.30], rx: 0.105, ry: 0.105 }, { c: [0, 0.06, -0.42], rx: 0.098, ry: 0.098 }, { c: [0, 0.08, -0.50], rx: 0.075, ry: 0.075 }], S.face, B.neck, { sides: 12 });
-    for (let r = 0; r < 2; r++) for (let i = 0; i < 9; i++) { const a = ((i + r * 0.5) / 9) * 6.2832, x = Math.cos(a), y = Math.sin(a); k.feather([x * 0.085, 0.06 + y * 0.085, -0.45 + r * 0.07], [x * 0.38, y * 0.38, 1], [x, y, 0], 0.17, 0.034, [S.face], B.neck, { seg: 3 }); }
-    k.armour([[-0.69, 0.095, 0.045, 0.045], [-0.63, 0.115, 0.078, 0.072], [-0.54, 0.115, 0.086, 0.078], [-0.46, 0.09, 0.07, 0.07]], [S.face], S.face, B.head, { sides: 12 });
-    for (const q of [1, -1]) k.feather([q * 0.045, 0.165, -0.675], [q * 0.32, -0.02, 1], [0, 1, 0], 0.17, 0.024, [S.face], B.head, { seg: 3 });
-    eyes(k, 0.078, 0.122, -0.632, 0.015);
-    beak(k, [[-0.67, 0.105, 0.042, 0.044], [-0.755, 0.105, 0.032, 0.040], [-0.81, 0.075, 0.018, 0.026], [-0.815, 0.025, 0.002, 0.004]], S.beak, B.head, 10); beak(k, [[-0.66, 0.062, 0.032, 0.018], [-0.755, 0.054, 0.014, 0.010]], S.beak, B.jaw);
-    const J = { S: [0.14, 0.07, -0.16], E: [0.50, 0.08, -0.28], W: [0.92, 0.08, -0.28], H: [1.14, 0.08, -0.16] };
-    wings(k, { ...J,
-      hand: { n: 8, L: [0.62, 0.52], w: 0.050, a: [6, 78], slots: [S.flight, S.flight, S.flight, S.tip], shape: 'slot', bend: 0.04 },
-      arm: { n: 8, L: [0.52, 0.52], w: 0.052, a: [82, 92], slots: [S.flight, S.flight, S.tip], shape: 'round' },
-      near: { n: 5, L: [0.50, 0.40], w: 0.056, a: [92, 96], slots: [S.flight, S.flight, S.tip], shape: 'round' }, cover: [0.56, 0.32, [S.second], [S.main]], r: 0.042 });
-    tail(k, { n: 9, L: [0.40, 0.36], w: 0.044, spread: 34, z: 0.36, slots: [S.face, S.face, S.tip], shape: 'round' });
-    talons(k, -0.10, 0.10, 0.20, 0.10); vents(k, -0.02, 0.44, 0.045, 0.026);
-    return { kit: k, pivots: { neck: [0, 0.03, -0.32], head: [0, 0.08, -0.50], jaw: [0, 0.065, -0.65], ...J, tail: [0, 0.02, 0.36], legs: [0, -0.10, 0.10] }, beak: [0, 0.03, -0.82],
-      pose: { rate: 1.7, amp: 0.56, dihedral: 0.10, sweep: 0.06, attackSweep: 0.26, scale: 0.92 } };
-  },
-  // Shark: it swims in the air. Articulated hull that bends from the gills to the tail, long pectoral fins, a water nozzle in the mouth
-  tubarao() {
-    const k = new Kit(), body = { sides: 14, lip: 1.05 };
-    const sub = (p, back, bone, seam) => k.armour(p, back, S.face, bone, { ...body, seam });
-    // hull: each group of plates rides on its own joint
-    sub([[-0.98, 0.030, 0.012, 0.010], [-0.88, 0.022, 0.066, 0.036], [-0.74, 0.016, 0.112, 0.066], [-0.58, 0.010, 0.145, 0.104], [-0.44, 0.004, 0.166, 0.136]], [S.main, S.main, S.second, S.main], B.head, []);
-    sub([[-0.46, 0.004, 0.162, 0.134], [-0.30, 0, 0.184, 0.164], [-0.10, 0, 0.188, 0.172], [0.08, 0, 0.170, 0.156]], [S.main, S.second, S.main], B.body, [1]);
-    k.ball([0, 0, 0.09], 0.135, S.dark, B.body, 12); sub([[0.07, 0, 0.158, 0.146], [0.20, 0.002, 0.142, 0.130], [0.34, 0.006, 0.112, 0.104]], [S.main, S.second], B.spine1, [1]);
-    k.ball([0, 0.006, 0.35], 0.088, S.dark, B.spine1, 12); sub([[0.33, 0.006, 0.102, 0.096], [0.45, 0.010, 0.082, 0.078], [0.58, 0.014, 0.056, 0.058]], [S.main, S.second], B.spine2, [1]);
-    k.ball([0, 0.014, 0.59], 0.044, S.dark, B.spine2, 10); sub([[0.57, 0.014, 0.050, 0.052], [0.70, 0.018, 0.036, 0.036], [0.84, 0.022, 0.026, 0.040]], [S.main, S.main], B.tail, [1]);
-    for (const q of [1, -1]) k.rod([q * 0.060, 0.02, 0.60], [q * 0.034, 0.022, 0.80], 0.010, 0.006, S.metal, B.tail, 6); // tail tendons
-    // a fin is a fan of steel blades: root line a-b, first and last direction, lengths
-    const fin = (bone, a, b, d0, d1, L0, L1, n, w, face, slots, flex, lap) => {
-      for (let i = 0; i < n; i++) {
-        const t = n > 1 ? i / (n - 1) : 0, p = mix(a, b, t), o = [0, 1, 2].map((c) => face[c] * i * lap);
-        k.feather([p[0] - o[0], p[1] - o[1], p[2] - o[2]], mix(d0, d1, t), face, lerp(L0, L1, Math.pow(t, 0.8)), w, slots, bone, { bend: 0.0, flex, seg: 6, spine: i === 0 || i === 2, ridge: 0.07 });
-      }
-      k.rod(mix(a, b, -0.04), mix(a, b, 1.04), w * 0.34, w * 0.22, S.metal, bone, 8);
-    };
-    const blade = [S.main, S.flight, S.flight, S.tip];
+    const k = new Plumage(), at = k.cowl([[-0.42, 0.040, 0.096, 0.098], [-0.31, 0.020, 0.160, 0.156], [-0.14, 0.000, 0.176, 0.170], [0.03, 0.000, 0.150, 0.142], [0.05, 0.002, 0.120, 0.112], [0.18, 0.014, 0.090, 0.080], [0.20, 0.016, 0.098, 0.086], [0.32, 0.032, 0.070, 0.058], [0.46, 0.044, 0.018, 0.016]], BODY, B.body,
+      { panels: [[0, 1], [1, 3], [4, 5], [6, 8]], slot: (j, p) => (p < 2 && j === 5 ? S.second : p === 2 && j > 2 ? S.metal : p === 0 && j === 4 ? S.second : S.main) });
+    stripe(k, at, -0.30, 0.00, 0.45, 0.55, 0.30, S.second); stripe(k, at, -0.27, -0.02, 4.32, 4.42, 0.16, S.second); stripe(k, at, 0.22, 0.38, 0.5, 0.5, 0.35, S.second);
+    for (const q of [1, -1]) { k.louvres(at, q, -0.21, -0.07, 1.30, 1.85, 5, B.body, S.main); k.louvres(at, q, -0.25, -0.08, 3.25, 3.85, 5, B.body, S.main); k.fork([q * 0.108, 0.040, 0.0], [q * 0.082, 0.045, 0.20], 0.016, B.body); k.hinge([q * 0.112, 0.036, 0.005], [1, 0, 0], 0.024, B.body); }
+    k.prism([[-0.32, 0.036, 0.118, 0.112], [-0.50, 0.090, 0.082, 0.080]], S.dark, B.neck, { sides: 8 });
+    ruff(k, B.neck, 11, -0.42, 0.064, 0.094, 0.090, 0.20, 0.036, 0.30, S.face, { turn: 0.5 }); ruff(k, B.neck, 10, -0.50, 0.086, 0.086, 0.082, 0.17, 0.036, 0.24, S.face);
+    const hd = k.cowl([[-0.49, 0.096, 0.076, 0.074], [-0.55, 0.114, 0.093, 0.088], [-0.62, 0.120, 0.090, 0.084], [-0.675, 0.112, 0.068, 0.066], [-0.715, 0.104, 0.048, 0.050]], HEAD, B.head, { slot: () => S.face });
+    ruff(k, B.head, 9, -0.57, 0.116, 0.080, 0.080, 0.17, 0.036, 0.26, S.face, { turn: 0.5, from: -0.75 });
     for (const q of [1, -1]) {
-      fin(q > 0 ? B.wingR : B.wingL, [q * 0.150, -0.055, -0.27], [q * 0.150, -0.060, -0.04], [q, -0.10, 0.42], [q * 0.62, -0.08, 0.80], 0.72, 0.30, 5, 0.070, [0, 1, 0], blade, [0, 0.7], 0.004);
-      k.joint([q * 0.158, -0.058, -0.20], [q, 0, 0], 0.045, q > 0 ? B.wingR : B.wingL);
-      fin(q > 0 ? B.pelvicR : B.pelvicL, [q * 0.075, -0.085, 0.22], [q * 0.072, -0.082, 0.31], [q, -0.35, 0.75], [q * 0.5, -0.25, 1], 0.24, 0.14, 3, 0.042, [0, 1, 0], [S.main, S.flight, S.tip], [0, 0.2], 0.003);
-      // gills: five lit slits that wrap under the throat; ram jets behind them
-      for (let i = 0; i < 5; i++) { const z = -0.425 + i * 0.038, rx = 0.171 + i * 0.0035, ry = 0.142 + i * 0.006, P = (a) => [q * Math.cos(a) * rx, 0.002 + Math.sin(a) * ry, z + Math.sin(a) * 0.02]; for (let j = 0; j < 4; j++) k.rod(P(0.42 - j * 0.33), P(0.42 - (j + 1) * 0.33), 0.0075, 0.0075, S.glow, B.body, 5); }
-      k.loft([{ c: [q * 0.165, 0.055, -0.02], rx: 0.026, ry: 0.030 }, { c: [q * 0.172, 0.055, 0.10], rx: 0.036, ry: 0.038 }, { c: [q * 0.158, 0.050, 0.20], rx: 0.024, ry: 0.026 }], S.metal, B.body, { sides: 10 }); k.disc([q * 0.158, 0.050, 0.203], [0, 0, 1], 0.021, S.glow, B.body);
-      // eye under a hard brow, nostril, sensor pores under the snout
-      k.disc([q * 0.128, 0.040, -0.655], [q, 0.12, -0.42], 0.026, S.dark, B.head, 12); k.disc([q * 0.133, 0.041, -0.658], [q, 0.12, -0.42], 0.0165, S.eye, B.head, 12); k.feather([q * 0.112, 0.068, -0.70], [q * 0.26, 0.05, 1], [q * 0.5, 1, 0], 0.15, 0.022, [S.dark, S.second], B.head, { seg: 3 });
-      k.disc([q * 0.056, -0.012, -0.895], [q * 0.4, -1, -0.5], 0.009, S.dark, B.head, 7); for (let i = 0; i < 4; i++) k.disc([q * (0.022 + i * 0.016), -0.0285 - i * 0.006, -0.85 + i * 0.030], [q * 0.2, -1, -0.25], 0.0055, S.glow, B.head, 6);
+      led(k, hd, q, -0.618, -0.708, 2.16, 0.25, 0.26);
+      horn(k, q, [[0.030, 0.158, -0.712], [0.058, 0.150, -0.706], [0.097, 0.176, -0.600], [0.104, 0.206, -0.440], [0.060, 0.204, -0.560]], S.face, 0.014, [0.6, 1, 0]);
     }
-    // dorsal fins, keel light, tail fin with a long upper lobe
-    for (const f of [1, -1]) {
-      fin(B.body, [0, 0.155, -0.20], [0, 0.150, 0.02], [0, 1, 0.62], [0, 0.62, 1], 0.38, 0.16, 4, 0.075, [f, 0, 0], blade, [0, 0], 0.0015);
-      fin(B.spine2, [0, 0.078, 0.42], [0, 0.072, 0.48], [0, 0.8, 1], [0, 0.5, 1], 0.13, 0.08, 2, 0.032, [f, 0, 0], [S.main, S.tip], [0, 0], 0.001);
-      fin(B.caudal, [0, 0.045, 0.80], [0, 0.030, 0.86], [0, 1, 0.72], [0, 0.55, 1], 0.50, 0.20, 4, 0.060, [f, 0, 0], blade, [0, 0], 0.0015);
-      fin(B.caudal, [0, 0.005, 0.81], [0, 0.015, 0.86], [0, -1, 0.62], [0, -0.45, 1], 0.32, 0.16, 3, 0.052, [f, 0, 0], blade, [0, 0], 0.0015);
-    }
-    k.joint([0, 0.022, 0.835], [0, 1, 0], 0.040, B.caudal);
-    k.loft([{ c: [0, -0.171, -0.16], rx: 0.016, ry: 0.006 }, { c: [0, -0.178, -0.06], rx: 0.020, ry: 0.007 }, { c: [0, -0.164, 0.04], rx: 0.010, ry: 0.005 }], S.glow, B.body, { sides: 6 });
-    // mouth: dark throat with the nozzle, two arcs of steel teeth, hinged jaw
-    const arc = (t) => { const a = lerp(-1.25, 1.25, t); return [Math.sin(a) * 0.108, -Math.cos(a) * 0.150 - 0.585]; }; // x, z along the gum
-    k.loft([{ c: [0, -0.052, -0.735], rx: 0.045, ry: 0.012 }, { c: [0, -0.066, -0.66], rx: 0.096, ry: 0.022 }, { c: [0, -0.088, -0.53], rx: 0.112, ry: 0.026 }], S.dark, B.head, { sides: 12 });
-    k.rod([0, -0.078, -0.62], [0, -0.078, -0.755], 0.024, 0.017, S.metal, B.head, 10); k.rod([0, -0.078, -0.735], [0, -0.078, -0.745], 0.026, 0.026, S.glow, B.head, 10);
-    k.loft([{ c: [0, -0.098, -0.725], rx: 0.030, ry: 0.010 }, { c: [0, -0.108, -0.68], rx: 0.080, ry: 0.018 }, { c: [0, -0.122, -0.57], rx: 0.112, ry: 0.024 }, { c: [0, -0.128, -0.46], rx: 0.122, ry: 0.022 }], (i, f) => (f < 0.5 ? S.dark : S.face), B.jaw, { sides: 12 });
-    for (let i = 0; i < 15; i++) { const [x, z] = arc((i + 0.5) / 15), h = 0.030 + 0.012 * Math.cos((i / 14 - 0.5) * 3), y = lerp(-0.056, -0.080, Math.abs(i / 7 - 1)); k.rod([x, y, z], [x * 0.96, y - h, z + 0.006], 0.0105, 0.001, S.beak, B.head, 5); if (i < 14) { const [u, v] = arc((i + 1) / 15); k.rod([u * 0.92, y - 0.045, v + 0.012], [u * 0.9, y - 0.045 + h * 0.8, v + 0.014], 0.009, 0.001, S.beak, B.jaw, 5); } }
-    return { kit: k, swim: true, pivots: { neck: [0, 0, -0.45], head: [0, 0, -0.45], jaw: [0, -0.115, -0.47], S: [0.150, -0.058, -0.17], pelvic: [0.075, -0.083, 0.24], spine1: [0, 0, 0.09], spine2: [0, 0.006, 0.35], tail: [0, 0.014, 0.59], caudal: [0, 0.022, 0.835] }, beak: [0, -0.078, -0.74],
-      pose: { rate: 1.25, amp: 1.0, dihedral: 0.0, sweep: 0.0, attackSweep: 0.30, scale: 1.04 } };
+    k.slab([[0, 0.180, -0.70], [0.034, 0.188, -0.64], [0.044, 0.206, -0.55], [0, 0.222, -0.42], [-0.044, 0.206, -0.55], [-0.034, 0.188, -0.64]], [0, 1, -0.1], 0.010, S.face, B.head, { crown: 0.010, rim: S.dark });
+    k.prism([[-0.69, 0.118, 0.050, 0.048], [-0.755, 0.126, 0.040, 0.046], [-0.815, 0.100, 0.027, 0.036], [-0.848, 0.050, 0.013, 0.020], [-0.842, -0.006, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.68, 0.068, 0.038, 0.022], [-0.80, 0.064, 0.005, 0.005]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    const J = { S: [0.155, 0.085, -0.18], E: [0.44, 0.105, -0.13], W: [0.80, 0.120, -0.35], H: [1.04, 0.115, -0.44] };
+    k.wing({ ...J, r: 0.040, n: [10, 11, 4], chord: [1.1, 2.4],
+      ang: [[0, -14], [0.3, 4], [0.7, 32], [1, 57], [1.5, 79], [2, 89], [3, 96]], len: [[0, 0.66], [0.3, 0.76], [0.8, 0.70], [1, 0.62], [2, 0.54], [3, 0.42]],
+      primary: { W: 0.048, shape: 'katana', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.052, slots: [S.flight], tip: S.tip },
+      rows: [{ n: 16, f: 0.52, W: 0.064, y: 0.012, back: 0.04, slots: [S.second] }, { n: 11, f: 0.28, W: 0.082, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.54, W: 0.072, y: -0.016, slots: [S.second], droop: 0.08 }, { n: 9, f: 0.32, W: 0.090, y: -0.030, droop: 0.05, slots: [S.main] }],
+      arm: { fore: S.main, hand: S.main, nose: S.second, handNose: S.main, tube: S.metal, spring: S.metal, joint: S.metal } }, B);
+    k.fan({ n: 11, L: [0.48, 0.42], W: 0.045, spread: 38, z: 0.34, y: 0.034, x: 0.06, slots: [S.face], covers: [S.main], droop: 0.05 }, B.tail);
+    claws(k, { hip: [0.088, -0.092, 0.0], knee: [0.112, -0.160, 0.13], foot: [0.104, -0.144, 0.27], r: 0.060, toe: 0.088, thigh: S.main, shank: S.metal, claw: S.dark });
+    return { kit: k, pivots: { neck: [0, 0.035, -0.34], head: [0, 0.095, -0.52], jaw: [0, 0.075, -0.665], ...J, tail: [0, 0.03, 0.34], legs: [0, -0.10, 0.02] }, beak: [0, 0.02, -0.86], tuck: 0.075,
+      pose: { rate: 1.25, amp: 0.82, down: 0.42, fold: 0.40, droop: 0.90, lag: 0.55, flex: 0.14, bob: 0.060, glide: 0.45, dihedral: 0.10, sweep: 0.06, attackSweep: 0.26, scale: 0.92 } };
   },
-  // Snowy owl: huge round head with a facial dish, broad soft wings with bars, missile pods under them
+  // Buran's snowy owl: armoured interceptor, white bolted plates over dark seams, round helmet with a disc face and horned brow
   coruja() {
-    const k = new Kit();
-    k.armour([[-0.32, 0.04, 0.12, 0.12], [-0.20, 0.02, 0.165, 0.16], [-0.02, 0, 0.175, 0.165], [0.15, 0, 0.14, 0.13], [0.28, 0.01, 0.09, 0.08], [0.36, 0.02, 0.06, 0.05]], [S.main, S.main, S.second, S.main, S.second], S.face, B.body, { seam: [2] });
-    k.armour([[-0.56, 0.085, 0.10, 0.10], [-0.50, 0.095, 0.155, 0.145], [-0.40, 0.095, 0.172, 0.16], [-0.29, 0.07, 0.14, 0.135], [-0.24, 0.05, 0.10, 0.10]], [S.main, S.main, S.second, S.main], [S.face, S.main], B.head, { sides: 16 });
-    for (const q of [1, -1]) { // dish, lenses with a lit iris
-      for (let i = 0; i < 9; i++) { const a = (i / 9) * 6.2832, x = Math.cos(a), y = Math.sin(a); k.feather([q * 0.066 + x * 0.034, 0.095 + y * 0.034, -0.565], [x, y, 0.45], [0, 0, -1], 0.075, 0.018, [S.face, S.second], B.head, { seg: 3, shape: 'round' }); }
-      k.rod([q * 0.066, 0.10, -0.55], [q * 0.066, 0.10, -0.595], 0.047, 0.040, S.dark, B.head, 12); k.disc([q * 0.066, 0.10, -0.597], [0, 0, -1], 0.034, S.eye, B.head, 12); k.disc([q * 0.066, 0.10, -0.60], [0, 0, -1], 0.014, S.dark, B.head, 10);
-      k.feather([q * 0.07, 0.215, -0.50], [q * 0.35, 0.5, 1], [0, 1, 0], 0.13, 0.026, [S.main, S.tip], B.head, { seg: 3 });
-      // pods, two missiles each
-      const x = q * 0.30, b = q > 0 ? B.wingR : B.wingL; k.loft([{ c: [x, -0.02, -0.30], rx: 0.058, ry: 0.036 }, { c: [x, -0.02, -0.02], rx: 0.062, ry: 0.040 }, { c: [x, -0.015, 0.06], rx: 0.04, ry: 0.026 }], S.metal, b, { sides: 10 }); k.rod([x, 0.0, -0.14], [x, 0.07, -0.14], 0.016, 0.016, S.dark, b);
-      for (const d of [-0.026, 0.026]) { k.rod([x + d, -0.02, -0.34], [x + d, -0.02, -0.30], 0.004, 0.021, S.tip, b, 8); k.disc([x + d, -0.018, 0.063], [0, 0, 1], 0.016, S.glow, b); }
+    const k = new Plumage(), at = k.cowl([[-0.36, 0.044, 0.130, 0.132], [-0.25, 0.018, 0.176, 0.172], [-0.09, 0.000, 0.182, 0.176], [0.05, 0.000, 0.152, 0.146], [0.07, 0.002, 0.120, 0.112], [0.16, 0.012, 0.096, 0.086], [0.18, 0.014, 0.102, 0.090], [0.28, 0.028, 0.072, 0.058], [0.42, 0.040, 0.018, 0.016]], BODY, B.body,
+      { panels: [[0, 1], [1, 3], [4, 5], [6, 8]], slot: (j, p) => (p === 2 && j !== 0 ? S.second : j === 5 && p === 1 ? S.second : S.main), lip: 0.08 });
+    for (const q of [1, -1]) {
+      k.louvres(at, q, -0.20, -0.04, 1.25, 1.85, 5, B.body, S.main); k.louvres(at, q, -0.21, -0.06, 3.25, 3.85, 4, B.body, S.main); k.badge(at, q, [[-0.05, 5.35], [0.02, 5.35], [0.035, 5.85], [-0.04, 5.85]], S.dark, B.body, { k: 0.4 });
+      k.fork([q * 0.110, 0.040, 0.02], [q * 0.084, 0.045, 0.19], 0.016, B.body); k.hinge([q * 0.116, 0.036, 0.025], [1, 0, 0], 0.022, B.body); for (const [z, s] of [[-0.24, 2.2], [0.0, 2.3], [-0.24, 2.8], [0.0, 1.2]]) { const o = at(z, s, q, 0.002); k.disc(o.p, o.n, 0.007, S.dark, B.body, 6); }
     }
-    beak(k, [[-0.56, 0.062, 0.024, 0.030], [-0.61, 0.045, 0.016, 0.022], [-0.615, 0.01, 0.002, 0.003]], S.beak, B.head); beak(k, [[-0.555, 0.028, 0.018, 0.012], [-0.595, 0.018, 0.006, 0.005]], S.beak, B.jaw);
-    const bars = [S.flight, S.tip, S.flight, S.tip, S.flight, S.tip, S.flight], J = { S: [0.15, 0.08, -0.12], E: [0.47, 0.09, -0.24], W: [0.84, 0.09, -0.23], H: [1.02, 0.09, -0.13] };
-    wings(k, { ...J,
-      hand: { n: 8, L: [0.56, 0.48], w: 0.056, a: [18, 80], slots: bars, shape: 'round', bend: 0.05 },
-      arm: { n: 8, L: [0.48, 0.48], w: 0.054, a: [82, 92], slots: bars, shape: 'round' },
-      near: { n: 4, L: [0.46, 0.38], w: 0.062, a: [92, 98], slots: bars, shape: 'round' }, cover: [0.55, 0.32, [S.main, S.second, S.main], [S.main]], r: 0.04 });
-    tail(k, { n: 8, L: [0.30, 0.26], w: 0.046, spread: 28, z: 0.31, slots: [S.flight, S.tip, S.flight, S.tip, S.flight], shape: 'round' });
-    talons(k, -0.12, 0.06, 0.12, 0.06, S.main); vents(k, -0.01, 0.385, 0.045, 0.024);
-    return { kit: k, pivots: { neck: [0, 0.03, -0.3], head: [0, 0.07, -0.30], jaw: [0, 0.03, -0.555], ...J, tail: [0, 0.02, 0.31], legs: [0, -0.12, 0.06] }, beak: [0, 0.03, -0.62],
-      pose: { rate: 2.0, amp: 0.60, dihedral: 0.08, sweep: 0.08, attackSweep: 0.28, scale: 0.98 } };
+    k.prism([[-0.24, 0.040, 0.140, 0.136], [-0.36, 0.070, 0.130, 0.126]], S.dark, B.neck, { sides: 8 });
+    for (const t of [0, 0.55, -0.55, 1.1, -1.1]) { const a = Math.PI / 2 + t * 1.2, x = Math.cos(a), v = Math.sin(a); k.blade([x * 0.142, 0.066 + v * 0.138, -0.36], [x * 0.16, v * 0.16, 1], [x, v, 0], 0.17, 0.078, { slots: [S.main], shape: 'plate', bone: B.neck, base: 0.85, q: x < 0 ? -1 : 1 }); }
+    const O = [[0, 1, 0], [0.42, 0.93, 0], [0.80, 0.66, 0], [1, 0.22, 0], [0.98, -0.28, 0], [0.68, -0.76, 0], [0, -0.96, 0]], hd = k.cowl([[-0.27, 0.078, 0.104, 0.104], [-0.32, 0.096, 0.156, 0.152], [-0.40, 0.108, 0.180, 0.172], [-0.42, 0.109, 0.178, 0.170], [-0.51, 0.108, 0.170, 0.162], [-0.565, 0.104, 0.140, 0.136]], O, B.head, { panels: [[0, 2], [3, 5]], slot: (j, p) => (p === 0 && j === 0 ? S.second : S.main) });
+    // disc face: a dished ring of flat panels, the lights sunk in it
+    for (const q of [1, -1]) {
+      const C = [q * 0.062, 0.106, -0.600], ring = (r, z, n = 10) => Array.from({ length: n + 1 }, (_, i) => { const a = ((i + 0.5) / n) * TAU, c = Math.cos(a), s = Math.sin(a); return [C[0] + c * r * (c * q < 0 ? 0.80 : 1), C[1] + s * r * 1.14, C[2] + z + Math.max(0, c * q) * r * 0.42]; });
+      const R = [[ring(0.106, 0.030), S.main, 0.95], [ring(0.092, -0.004), S.dark, 0.7], [ring(0.084, -0.006), S.face, 0.85], [ring(0.052, 0.014), S.dark, 0.5]];
+      for (let r = 0; r < 3; r++) for (let i = 0; i < 10; i++) { const a = R[r][0][i], b = R[r][0][i + 1], c = R[r + 1][0][i + 1], d = R[r + 1][0][i]; k.facet([a, b, c, d], [0, 0, -1], R[r][1], B.head, { k: R[r][2] }); }
+      k.facet(R[3][0].slice(0, 10), [0, 0, -1], S.dark, B.head, { k: 0.5 });
+      const L = (P, z, s) => k.facet(P.map(([x, y]) => [C[0] + x * q, C[1] + y, C[2] + z + Math.max(0, x) * 0.42]), [0, 0, -1], s, B.head);
+      L([[-0.036, -0.014], [-0.024, -0.026], [0.012, -0.030], [0.036, -0.012], [0.044, 0.020]], 0.006, S.eye); L([[-0.006, -0.026], [0.008, -0.028], [0.012, 0.005], [-0.002, 0.000]], 0.004, S.dark);
+      k.slab([[0.006, 0.118, -0.630], [0.018, 0.092, -0.626], [0.110, 0.132, -0.580], [0.176, 0.216, -0.500], [0.104, 0.186, -0.580]].map((p) => E3(q, p)), [0.1 * q, 0.55, -1], 0.014, S.main, B.head, { crown: 0.008, rim: S.dark }); // horned brow
+    }
+    k.prism([[-0.592, 0.112, 0.016, 0.015], [-0.630, 0.086, 0.019, 0.020], [-0.646, 0.052, 0.011, 0.014], [-0.638, 0.024, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.595, 0.052, 0.014, 0.011], [-0.630, 0.034, 0.001, 0.001]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    for (const q of [1, -1]) k.slab([[0, 0.010, -0.606], [0, 0.034, -0.612], [0.066, 0.002, -0.590], [0.110, -0.022, -0.545], [0.040, -0.034, -0.575]].map((p) => E3(q, p)), [0, -0.3, -1], 0.012, S.main, B.jaw, { rim: S.dark }); // chin bar
+    const J = { S: [0.160, 0.090, -0.15], E: [0.42, 0.105, -0.10], W: [0.74, 0.118, -0.31], H: [0.96, 0.112, -0.39] };
+    k.wing({ ...J, r: 0.038, n: [10, 10, 4], chord: [1.1, 2.7],
+      ang: [[0, -12], [0.3, 7], [0.7, 35], [1, 59], [1.5, 80], [2, 89], [3, 96]], len: [[0, 0.60], [0.35, 0.69], [0.8, 0.64], [1, 0.58], [2, 0.50], [3, 0.40]],
+      primary: { W: 0.051, shape: 'broad', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.053, shape: 'broad', slots: [S.flight], tip: S.second },
+      rows: [{ n: 16, f: 0.54, W: 0.062, y: 0.012, back: 0.04, slots: [S.main] }, { n: 12, f: 0.30, W: 0.076, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.56, W: 0.070, y: -0.015, slots: [S.main], droop: 0.08 }, { n: 9, f: 0.33, W: 0.088, y: -0.029, droop: 0.05, slots: [S.second] }],
+      arm: { upper: S.main, fore: S.main, hand: S.main, nose: S.main, tube: S.metal, spring: S.metal, joint: S.metal } }, B);
+    k.fan({ n: 9, L: [0.42, 0.36], W: 0.047, spread: 34, z: 0.31, y: 0.03, x: 0.055, shape: 'broad', slots: [S.flight], tip: S.second, covers: [S.main] }, B.tail);
+    claws(k, { hip: [0.084, -0.098, 0.0], knee: [0.102, -0.152, 0.115], foot: [0.094, -0.134, 0.225], r: 0.056, toe: 0.060, thigh: S.main, trim: S.dark, shank: S.main, claw: S.dark });
+    return { kit: k, pivots: { neck: [0, 0.04, -0.27], head: [0, 0.075, -0.30], jaw: [0, 0.055, -0.59], ...J, tail: [0, 0.03, 0.31], legs: [0, -0.10, 0.02] }, beak: [0, 0.03, -0.65],
+      pose: { rate: 1.6, amp: 0.74, down: 0.45, fold: 0.34, droop: 0.80, lag: 0.65, flex: 0.17, bob: 0.045, glide: 0.30, dihedral: 0.12, sweep: 0.08, attackSweep: 0.28, scale: 0.98 } };
   },
 };
 export const BIRD_OF = { japao: 'grou', brasil: 'arara', italia: 'falcao', eua: 'aguia', noruega: 'tubarao', russia: 'coruja' };
 export function buildBird(bike) {
+  if (BIRD_OF[bike] === 'tubarao') return buildShark();
   const b = (BIRDS[BIRD_OF[bike]] || BIRDS.grou)();
+  if (b.tuck) { // draw the head back towards the shoulders
+    const p = b.kit.pos, r = b.kit.rig, z0 = b.pivots.neck[2] + 0.04, f = 1 - b.tuck / (z0 - b.pivots.head[2]);
+    for (let i = 0; i < p.length; i += 3) { const n = r[i + 1]; if (n === B.neck && p[i + 2] < z0) p[i + 2] = z0 + (p[i + 2] - z0) * f; else if (n === B.head || n === B.jaw) p[i + 2] += b.tuck; }
+    for (const v of [b.pivots.head, b.pivots.jaw, b.beak]) v[2] += b.tuck;
+  }
   return { ...b, geometry: b.kit.geometry(), kit: undefined };
 }
