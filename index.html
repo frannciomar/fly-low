@@ -11,15 +11,16 @@
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
   #curtain, #title { position: fixed; inset: 0; pointer-events: none; }
   #title::before { filter: drop-shadow(0 2px 14px rgba(0,0,0,.7)); }
-  #title::before, #loading::before { content: ''; flex: none; width: min(72vw, 440px); aspect-ratio: 2560 / 628; background: url(src/img/flylow-rising.svg) center / contain no-repeat; }
+  /* the logo sits at the very same spot on the loading screen and over the first scene */
+  :root { --logo-w: min(84vw, 460px, 80vh); --logo-top: 17vh; }
+  #title::before, #loading::before { content: ''; position: absolute; left: 50%; top: var(--logo-top); transform: translateX(-50%); width: var(--logo-w); aspect-ratio: 2560 / 628; background: url(src/img/flylow-rising.svg) center / contain no-repeat; }
   #curtain { background: #000; }
-  #title { display: flex; flex-direction: column; gap: 34px; align-items: center; justify-content: center; color: #fff; opacity: 0; text-shadow: 0 1px 12px rgba(0,0,0,.85); background: radial-gradient(58% 30% at 50% 50%, rgba(0,0,0,.45), transparent 100%); font: 200 clamp(13px, 3.6vw, 20px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-transform: uppercase; text-align: center; padding: 0 24px; white-space: pre-line; line-height: 2.4; }
+  #title { display: flex; flex-direction: column; align-items: center; opacity: 0; padding: calc(var(--logo-top) + var(--logo-w) * .245 + 3vh) 24px 0; --credit: 0; color: rgba(255,255,255,var(--credit)); text-shadow: 0 1px 12px rgba(0,0,0,calc(.85 * var(--credit))); background: radial-gradient(70% 24% at 50% 27%, rgba(0,0,0,.4), transparent 100%); font: 200 clamp(13px, 3.6vw, 20px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-indent: .34em; text-transform: uppercase; text-align: center; white-space: pre-line; line-height: 2.2; }
   /* loading: black and white; the progress bar is the road. Only transforms and opacity, so it keeps moving while the game builds */
-  #loading { position: fixed; inset: 0; z-index: 9; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; transition: opacity .4s; }
+  #loading { position: fixed; inset: 0; z-index: 9; background: #000; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding-top: 12vh; transition: opacity .4s; }
   #loading.done { opacity: 0; pointer-events: none; }
-  #loading::before { width: min(40vw, 156px); margin-bottom: -4px; }
-  #art { display: block; width: min(92vw, 420px); height: auto; overflow: visible; }
-  #art .done { transform-origin: 2px 0; animation: done 5s cubic-bezier(.3,.5,.6,1) forwards; }
+  #art { display: block; width: var(--logo-w); height: auto; overflow: visible; }
+  #art .done { transform-origin: 0 0; animation: done 5s cubic-bezier(.3,.5,.6,1) forwards; }
   /* the falcon beats its wings; one vehicle a second drives in, is cut at the slash (64% of 3s) and falls apart */
   #art .near, #art .far { animation: flap .5s cubic-bezier(.45,0,.55,1) infinite alternate; }
   #art .near { transform-origin: 56px 60px; }
@@ -33,13 +34,13 @@
   #art .car .r { animation-name: right; }
   #art .car .dust { transform-origin: 26px 70px; animation-name: dust; }
   #art .slash { opacity: 0; animation: slash 1s linear .92s infinite; }
-  #loading p { margin: 0; color: #aaa; font: 200 10px -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; }
-  #loading p.build { margin-top: -6px; color: #555; font-size: 8px; }
+  #loading p { margin: 0; color: #fff; font: 600 clamp(15px, 4.2vw, 18px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .42em; text-indent: .42em; text-transform: uppercase; }
+  #loading p.build { margin-top: -4px; color: #999; font-size: clamp(12px, 3.3vw, 14px); }
   @keyframes fly { from { transform: translateY(5px); } to { transform: translateY(-5px); } }
   @keyframes done { from { transform: scaleX(.06); } to { transform: scaleX(1); } }
   @keyframes flap { from { transform: rotate(7deg); } to { transform: rotate(-34deg) scaleY(.82); } }
   @keyframes bob { from { transform: translateY(1.2px); } to { transform: translateY(-1.2px); } }
-  @keyframes drive { 0% { transform: translateX(300px); opacity: 0; } 8% { opacity: 1; } 64% { transform: translateX(66px); opacity: 1; } 100% { transform: translateX(58px); opacity: 1; } }
+  @keyframes drive { 0% { transform: translateX(400px); opacity: 0; } 8% { opacity: 1; } 64% { transform: translateX(66px); opacity: 1; } 100% { transform: translateX(58px); opacity: 1; } }
   @keyframes left { 0%, 64% { transform: none; opacity: 1; } 82% { opacity: 1; } 100% { transform: translate(-6px, -9px) rotate(-24deg) scale(.55); opacity: 0; } }
   @keyframes right { 0%, 64% { transform: none; opacity: 1; } 82% { opacity: 1; } 100% { transform: translate(24px, -15px) rotate(26deg) scale(.55); opacity: 0; } }
   @keyframes dust { 0%, 63% { transform: scale(.3); opacity: 0; } 68% { opacity: 1; } 100% { transform: scale(1.8) translateY(-5px); opacity: 0; } }
@@ -52,10 +53,10 @@
 <div id="curtain"></div>
 <div id="title"></div>
 <div id="loading" role="status">
-  <svg id="art" viewBox="0 34 320 68" aria-hidden="true">
+  <svg id="art" viewBox="0 34 420 68" aria-hidden="true">
     <defs><g id="v-sport"><path d="M0 87v-4q2-4 11-5l8-6q4-2 10-2q9 1 15 7l6 1q2 1 2 4v5z"/><path fill="#000" d="M15 78l6-5q2-1 6-1v6zM29 72q6 1 11 6H29z"/><path fill="none" stroke="#000" d="M2 83h6M45 81h6M27 80v6"/><circle cx="11" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="11" cy="86" r="1.200"/><circle cx="41" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="41" cy="86" r="1.200"/></g><g id="v-truck"><path d="M0 87V76q0-2 2-3l4-9q1-2 3-2h9v25z"/><path fill="#000" d="M7.500 65h7.500v8H4z"/><path d="M21 56h34v28H21z"/><path fill="none" stroke="#000" d="M24 59h28v22H24zM18 84h39"/><path d="M18 83h38v4H18z"/><circle cx="9" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="9" cy="86" r="1.200"/><circle cx="37" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="37" cy="86" r="1.200"/><circle cx="48" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="48" cy="86" r="1.200"/></g><g id="v-police"><path d="M0 87v-7q1-3 9-3l8-9q1-2 4-2h15q3 0 5 2l6 9q5 1 5 4v6z"/><path fill="#000" d="M14 77l6-8h8v8zM30 69h7l5 8H30zM12 80h32v5H12z"/><path d="M24 61h10v4H24z"/><path fill="none" stroke="#fff" d="M22 59l-3-3M29 58v-4M36 59l3-3"/><circle cx="10" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="10" cy="86" r="1.200"/><circle cx="42" cy="86" r="4" fill="#000" stroke="#fff" stroke-width="1.700"/><circle cx="42" cy="86" r="1.200"/></g><clipPath id="cl"><path d="M-9 40H34.400L16.400 95H-9z"/></clipPath><clipPath id="cr"><path d="M33.600 40H70V95H15.600z"/></clipPath></defs>
-    <rect x="2" y="90.400" width="316" height="1.400" fill="#333"/>
-    <rect class="done" x="2" y="90.400" width="316" height="1.400" fill="#fff"/>
+    <rect x="0" y="90.400" width="420" height="1.400" fill="#333"/>
+    <rect class="done" x="0" y="90.400" width="420" height="1.400" fill="#fff"/>
     <g fill="#fff"><g class="car" style="--d:0.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-sport"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-sport"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g><g class="car" style="--d:-1.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-truck"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-truck"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g><g class="car" style="--d:-2.0s"><g class="l"><g clip-path="url(#cl)"><use href="#v-police"/></g></g><g class="r"><g clip-path="url(#cr)"><use href="#v-police"/></g></g><path class="dust" d="M22 62h3v3h-3zM31 56h2.500v2.500H31zM14 66h2v2h-2zM38 63h2.500v2.500H38zM27 48h1.700v1.700H27zM45 72h2v2h-2zM8 74h1.700v1.700H8zM48 58h1.500v1.500h-1.500zM19 52h1.400v1.400H19z"/></g></g>
     <g class="slash" fill="#fff"><path d="M50 62Q84 64 92 78Q96 90 74 99Q88 86 84 79Q76 68 50 62Z"/><path d="M66 84L112 72L78 82Z"/></g>
     <g transform="translate(30 70) scale(.44) translate(-55 -60)"><g class="bird" stroke="#000" stroke-width="1.500" stroke-linejoin="round">
@@ -65,7 +66,7 @@
     </g></g>
   </svg>
   <p>LOADING</p>
-  <p class="build">BUILD 9</p>
+  <p class="build">BUILD 9.1</p>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>
