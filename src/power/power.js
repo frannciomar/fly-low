@@ -6,7 +6,8 @@ import { createFx, SHAPE } from './fx.js';
 import { createAttacks, TIMING } from './attacks.js';
 import { paletteOf, writePalette } from './palette.js';
 
-const REACH = 112, BESIDE = 9; // metres: how far a strike starts, and what counts as shoulder to shoulder
+// metres: how far ahead it looks, what counts as shoulder to shoulder, and the room left in front of the rider when the blow lands
+const REACH = 112, BESIDE = 9, IMPACT = 4, SNAP = 0.7; // SNAP: at this range the shot travels faster
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (k, dt) => 1 - Math.exp(-k * dt), smooth = (t) => t * t * (3 - 2 * t);
 
 export function create(ctx) {
@@ -39,13 +40,13 @@ export function create(ctx) {
   function open(id) {
     let s = shots.find((o) => !o.on); if (!s) s = shots.reduce((a, b) => (b.hit && b.t > a.t ? b : a), shots[0]);
     s.on = true; s.id = id; s.t = 0; s.hit = false; s.after = 0; s.seed = Math.random(); s.kind = state.power.kind; s.side = side; s.ea = s.eb = 0; s.pod = -side;
-    [s.dur, s.post] = TIMING[s.kind] || TIMING.corte; return s;
+    [s.dur, s.post] = TIMING[s.kind] || TIMING.corte; s.dur *= SNAP; return s;
   }
   function aim(s, t) { s.x = t.x; s.y = t.y + (t.height || 1.5) * 0.45; s.z = t.z; s.h = t.height || 1.5; s.hw = t.halfW || 0.9; s.ground = t.y; }
   function launch(t, d) {
     const s = open(t.id); aim(s, t);
-    // never later than half of the time left before contact
-    s.dur = clamp(Math.min(s.dur, (d / Math.max(state.speed + 22, 60)) * 0.55), 0.05, s.dur);
+    // never later than most of the time left before contact
+    s.dur = clamp(Math.min(s.dur, (d / Math.max(state.speed + 22, 60)) * 0.7), 0.05, s.dur);
     lunge = 1; if (s.kind === 'corte') { cut = 1; cutSide = -side; } if (s.kind === 'grito' || s.kind === 'agua') jaw = Math.max(jaw, 1);
     Object.assign(strikeEvent, { kind: s.kind, x: s.x, y: s.y, z: s.z, travel: s.dur }); events.emit('strike', { ...strikeEvent });
     call(5.5);
@@ -53,7 +54,7 @@ export function create(ctx) {
   function land(s) {
     s.hit = true; s.t = s.dur; const d = Math.hypot(s.x - rx, s.z); attacks.hit[s.kind]?.(s, size(d));
   }
-  const size = (d) => clamp(0.32 + d * 0.022, 0.32, 2.6);
+  const size = (d) => clamp(0.55 + d * 0.022, 0.55, 2.6);
 
   // the traffic destroyed something by contact (a side hit): the mascot answers on the spot
   events.on('destroyed', (o) => {
@@ -79,6 +80,9 @@ export function create(ctx) {
       if (!active || fired || gap > 0 || d > REACH) continue;
       const beside = d < BESIDE + long, reach = w + (beside ? (t.police ? 2.0 : 0.95) : t.barricade ? 2.3 : 1.45);
       if (off > reach || seen(t.id)) continue;
+      // hold the blow until it can land right in front of the rider, so the wreck fills the view
+      const closing = Math.max(0, state.speed - (t.v || 0));
+      if (!beside && d - long > IMPACT + closing * (TIMING[state.power.kind] || TIMING.corte)[0] * SNAP) continue;
       launch(t, Math.max(0, d - long)); gap = 0.07; fired = true;
       wantY = clamp(Math.atan2(rx + k * 1.4 - t.x, -t.z + 0.1), -0.9, 0.9);
     }

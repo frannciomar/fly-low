@@ -159,6 +159,7 @@ export function createGame(canvas, events) {
   let anchorX = 0, pointer = false, keyL = false, keyR = false, keyT = false, saveT = 0;
   let downAt = 0, downX = 0, downY = 0, lastTap = -1e9;
   let choice = null; // finger resting on a menu option: it changes when the finger lifts
+  let slide = null; // finger dragging a volume bar
   // bike stopped: the right grip (or R) only revs the engine, the bike stays put
   let revFinger = null, keyRev = false;
   const stopped = () => state.speed < 0.5;
@@ -179,12 +180,14 @@ export function createGame(canvas, events) {
 
   canvas.addEventListener('pointerdown', (e) => {
     // the panel menu works only with the bike stopped, so it never fights the throttle
-    const hit = state.phase === 'idle' || state.slowOn ? state.dashHit?.(e.clientX, e.clientY) : null;
+    const hit = state.phase === 'idle' || state.slowOn || (state.phase === 'riding' && stopped()) ? state.dashHit?.(e.clientX, e.clientY) : null;
     if (hit) {
       events.emit('userGesture'); lastTap = -1e9;
       if (hit === 'panel') state.menuOpen = true;
       else if (hit === 'close') state.menuOpen = false;
-      else if (state.menuOpen && hit !== 'menu') { choice = { key: hit, id: e.pointerId, x: e.clientX }; canvas.setPointerCapture?.(e.pointerId); }
+      else if (state.menuOpen && /^vol:\w+:=/.test(hit)) { // on a volume bar: set at once and follow the finger
+        slide = { id: e.pointerId, name: hit.split(':')[1] }; cycleOption(hit); canvas.setPointerCapture?.(e.pointerId);
+      } else if (state.menuOpen && hit !== 'menu') { choice = { key: hit, id: e.pointerId, x: e.clientX }; canvas.setPointerCapture?.(e.pointerId); }
       return;
     }
     // with the panel open, a tap elsewhere only closes it (a double tap still leaves slow motion)
@@ -200,6 +203,11 @@ export function createGame(canvas, events) {
     canvas.setPointerCapture?.(e.pointerId); press();
   });
   canvas.addEventListener('pointermove', (e) => {
+    if (slide && e.pointerId === slide.id) {
+      const level = state.dashLevel?.(e.clientX, e.clientY);
+      if (level != null) cycleOption(`vol:${slide.name}:=${level}`);
+      return;
+    }
     if (!pointer) return;
     const range = Math.min(innerWidth * 0.2, 160);
     let d = (e.clientX - anchorX) / range;
@@ -209,6 +217,7 @@ export function createGame(canvas, events) {
   });
   const up = (e) => {
     if (e.pointerId === revFinger) { revFinger = null; return; }
+    if (slide && e.pointerId === slide.id) { slide = null; return; }
     if (choice && e.pointerId === choice.id) {
       // tap or slide to the left: next; slide to the right: back one
       if (e.type === 'pointerup') cycleOption(choice.key, e.clientX - choice.x > 30 ? -1 : 1);
@@ -286,7 +295,7 @@ export function createGame(canvas, events) {
 
     // cinematic slow motion: toggled by a double tap, the throttle keeps working as usual
     if (state.phase !== 'riding') state.slowOn = false;
-    if (!state.slowOn && state.phase !== 'idle') state.menuOpen = false;
+    if (!state.slowOn && state.phase !== 'idle' && !(state.phase === 'riding' && stopped())) state.menuOpen = false;
     state.slowmo = Math.max(0, Math.min(1, state.slowmo + (state.slowOn ? dt * 3 : -dt * 2.5)));
     state.timeScale = state.phase === 'crash' ? CRASH.timeScale : 1 - 0.88 * state.slowmo;
     const sdt = dt * state.timeScale;

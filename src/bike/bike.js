@@ -356,12 +356,14 @@ export function create(ctx) {
   }
   // 'panel' on the closed cluster; with the menu open an option key, 'close', or null outside
   ctx.state.dashHit = (cx, cy) => {
-    const st = ctx.state; if (!parts || !(st.phase === 'idle' ? dash.ready() : st.slowOn)) return null;
+    const st = ctx.state; if (!parts || !(st.phase === 'idle' ? dash.ready() : st.slowOn || (st.phase === 'riding' && st.speed < 0.5))) return null; // stopped with the engine on counts too
     const c = classic();
     if (!st.menuOpen) { const p = pick(c ? gauges.pod : digital, cx, cy); return p && Math.abs(p.x) < (c ? 0.34 : 0.21) && p.y > -0.29 && p.y < 0.21 ? 'panel' : null; }
     const p = pick(parts.tft, cx, cy); if (!p) return null;
     return dash.hit(p.x / parts.lcd[0] + 0.5, (0.5 - p.y / parts.lcd[1]) * (c ? gauges.visible : 1)) ?? (Math.abs(p.x) < parts.lcd[0] / 2 && p.y < 0 ? 'menu' : null);
   };
+  // a finger sliding along a volume bar: the level under it, however it drifts up or down
+  ctx.state.dashLevel = (cx, cy) => { const p = parts && pick(parts.tft, cx, cy); return p ? dash.level(p.x / parts.lcd[0] + 0.5) : null; };
   // the right grip with its hand on screen: touching it with the bike stopped revs the engine
   const corner = V(0, 0, 0);
   ctx.state.gripHit = (cx, cy) => {

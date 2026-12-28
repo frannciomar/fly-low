@@ -91,7 +91,7 @@ export function create(ctx) {
     list.length = 0; if (state.phase !== 'riding') return list;
     for (const c of sim.pool) {
       const ds = c.s - state.s; if (!c.active || c.down || c.fade < 0 || c.vis < 0.3 || ds > maxAhead + c.halfL || ds < -6 - c.halfL) continue;
-      const o = slots[c.id]; o.id = uid(c); o.s = c.s; o.lat = c.lat; o.x = road.x(c.s) + c.lat; o.y = road.y(c.s); o.z = -ds; o.halfL = c.halfL; o.halfW = c.halfW; o.height = c.H; o.type = c.type; o.police = c.police; o.barricade = c.block; o.d = Math.abs(ds);
+      const o = slots[c.id]; o.id = uid(c); o.s = c.s; o.lat = c.lat; o.x = road.x(c.s) + c.lat; o.y = road.y(c.s); o.z = -ds; o.halfL = c.halfL; o.halfW = c.halfW; o.height = c.H; o.type = c.type; o.police = c.police; o.barricade = c.block; o.v = c.v * c.dir; o.d = Math.abs(ds);
       let i = list.length; list.push(o); while (i > 0 && list[i - 1].d > o.d) { list[i] = list[i - 1]; i--; } list[i] = o;
     }
     return list;

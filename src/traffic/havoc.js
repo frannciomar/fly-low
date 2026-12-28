@@ -32,7 +32,7 @@ export function createHavoc(scene, ctx, { atlas, mobile, uniforms, models, fx, d
 
   function take(c, kindName) {
     const k = KINDS[kindName] ?? 5, ds = c.s - state.s, dl = c.lat - state.x, r = pool[next = (next + 1) % MAXR], m = models[c.type === 'truck' ? 'tractor' : c.type], v = state.speed;
-    const near = clamp(1 - Math.abs(ds) / 24, 0, 1), beside = Math.abs(dl) > c.halfW * 0.7 && ds < c.halfL + 3, away = Math.sign(dl) || (state.x > 0 ? -1 : 1);
+    const near = clamp(1 - Math.abs(ds) / 16, 0, 1), beside = Math.abs(dl) > c.halfW * 0.7 && ds < c.halfL + 3, away = Math.sign(dl) || (state.x > 0 ? -1 : 1);
     Object.assign(r, { on: true, kind: k, t: 0, type: c.type, trailer: c.trailer, s: c.s, lat: c.lat, h: 0, dir: c.dir, yaw0: c.yaw || 0, yaw: 0, pitch: 0, roll: 0, ry: 0, rp: 0, rr: 0, vh: 0, seed: Math.random(), id: c.id, W: m.W, H: c.type === 'truck' ? 3.9 : m.H, L: c.halfL * 2, burst: false, next: 0, side: beside ? away : 0, away, moto: c.kindMoto || c.type === 'moto' || c.type === 'policeMoto', police: c.police });
     for (let i = 0; i < 3; i++) { r.paint[i] = c.paint[i]; r.trailerPaint[i] = c.trailerPaint[i]; }
     // touching the rider: everything is thrown clear ahead of him or to the side, never into his eyes
