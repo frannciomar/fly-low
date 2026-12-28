@@ -31,13 +31,13 @@ const ICON = {
   modo: 'M13.500 3l-8 10.500h5.500l-1.500 7.500 9-11h-5.500z',
   quality: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4',
 };
-const TAB_H = 136, TAB_W = 184, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
-// music tab: the transport row (the last button takes what is left) and the track list
-const TRANSPORT = ['music:prev', 'music:play', 'music:next', 'music:shuffle', 'music:repeat', 'music:list', 'music:add'];
-const BTN = 108, GAP = 12, LIST_Y = TAB_H + 96, PAGE = 5, LINE = 80;
+const TAB_H = 136, TABS_W = 920, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
+// music tab: the track list, the transport row under it (the last button takes what is left); the volumes open from the speaker
+const TRANSPORT = ['music:prev', 'music:play', 'music:next', 'music:shuffle', 'music:repeat', 'music:volume', 'music:add'];
+const BTN = 108, GAP = 12, CTRL_Y = 536, LIST_Y = TAB_H + 12, PAGE = 5, LINE = 76, VOL_Y = 270, VOL_GAP = 112;
 const SHUFFLE = new Path2D('M3 7h3c5 0 7 10 12 10h3M3 17h3c5 0 7-10 12-10h3M18 4l3 3-3 3M18 14l3 3-3 3');
 const REPEAT = new Path2D('M4 12v-1a4 4 0 0 1 4-4h11M16 4l3 3-3 3M20 12v1a4 4 0 0 1-4 4H5M8 14l-3 3 3 3');
-const LIST = new Path2D('M9 6h12M9 12h12M9 18h12M3.5 6h.5M3.5 12h.5M3.5 18h.5');
+const SPEAKER = new Path2D('M4 9h3.5L13 5v14l-5.500-4H4zM16 9a4.500 4.500 0 0 1 0 6M18.500 6.500a8.500 8.500 0 0 1 0 11');
 const HINT_KEY = 'flylow.slowhint.v1', LAST_KEY = 'flylow.last.v1';
 const TEMP = { serra: [6, 13], coast_rio: [24, 32], desert_atacama: [18, 31], coast_california: [15, 23], metro_ny: [9, 13], fjord_norway: [-6, -1], alps_snow: [-9, -3], paris: [10, 16], egypt: [27, 37], himalaya: [-4, 5], japan: [11, 19], brasil: [21, 28] };
 
@@ -62,7 +62,7 @@ export function createDash(ctx) {
   let acc = 1, clock = 0, boot = 0, crash = null, msgT = 0, stageId = -1, stageT = 99, shownSpeed = 0, near = 0, sweepT = 9, qualityT = 0, step = 1 / 18, hintT = 0;
   let T = null, C = null, tab = 0, tabFrom = 0, tabT = 9, tapKey = null, tapT = 9, tapDir = 1, slide = 0, slowT = 9, dialFace = null, look = ctx.state.options?.tema;
   const strip = () => ctx.state.options?.painel === 'classico';
-  let listOpen = false, page = 0; // the track list of the music tab
+  let volOpen = false, page = 0, shown = -1; // music tab: volumes or list, its page, the song the page last followed
 
   function setTheme() {
     T = themeOf(ctx.state); C = T.lcd;
@@ -166,7 +166,7 @@ export function createDash(ctx) {
     list.forEach((q, i) => {
       const y = TAB_H + i * ROW_H, on = q === b; if (on) alpha(0.20, () => box(12, y + 4, LIST_W - 18, ROW_H - 8, 16, C.accent));
       if (q.unlocked) swatch(q.id, q.id === ctx.state.options.tema ? ctx.state.options.pintura : 'seria', 52, y + ROW_H / 2, 21); else padlock(52, y + ROW_H / 2, 46, C.dim);
-      text(q.name, 88, y + ROW_H / 2 + 17, 48, q.unlocked ? C.ink : C.dim, { w: on ? 800 : 600, max: LIST_W - 106 });
+      text(q.name, 88, y + ROW_H / 2 + 14, 40, q.unlocked ? C.ink : C.dim, { w: on ? 800 : 600, max: LIST_W - 106 });
     });
     rule(LIST_W, TAB_H + 14, 3, H - TAB_H - 28);
     const x = LIST_W + 36 + dx, w = W - LIST_W - 68; let y = TAB_H + 70;
@@ -185,29 +185,30 @@ export function createDash(ctx) {
   }
   const VOLUMES = [['motor', 'Motor'], ['amb', 'Ambiente'], ['musica', 'Música']];
   const still = () => ctx.state.phase === 'idle' || (ctx.state.phase === 'riding' && ctx.state.speed < 0.5);
-  function musicTab(dx) { // the song and its transport above, the three volumes below; colours and bars are the bike's own
+  function musicTab(dx) { // the songs first, the transport under them; colours and bars are the bike's own
     const mu = ctx.music; if (!mu) return;
-    if (listOpen && mu.count) return trackList(mu, dx);
-    const x = M + dx, name = mu.count ? mu.name : t_('Nenhuma música');
-    text(name, x, 204, 56, mu.count ? C.ink : C.dim, { w: 700, max: 660 });
-    text(mu.count ? `${mu.index + 1}/${mu.count}` : still() ? '' : t_('Pare a moto para adicionar'), x, 244, 32, C.dim, { w: 600 });
-    const lv = mu.level();
-    if (C.rev === 'watts') for (let i = 0; i < 10; i++) { const h = 14 + 76 * lv * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.9 + clock * 7))); box(736 + dx + i * 25, 244 - h, 15, h, 6, C.accent); }
-    else revs(736 + dx, 244, 244, 90, lv, 12);
+    if (volOpen) return volumes(mu, dx);
+    trackList(mu, dx);
     TRANSPORT.forEach((key, i) => {
-      const bx = M + i * (BTN + GAP), w = i === TRANSPORT.length - 1 ? W - M - bx : BTN, cx = bx + dx + w / 2, cy = 312;
-      feedback(key, bx + dx, 266, w, 92); box(bx + dx, 266, w, 92, 22, C.line);
+      const bx = M + i * (BTN + GAP), w = i === TRANSPORT.length - 1 ? W - M - bx : BTN, cx = bx + dx + w / 2, cy = CTRL_Y + 46;
+      feedback(key, bx + dx, CTRL_Y, w, 92); box(bx + dx, CTRL_Y, w, 92, 22, C.line);
       if (key === 'music:prev') { tri(cx + 12, cy, -1); g.fillRect(cx - 27, cy - 23, 8, 46); }
       else if (key === 'music:play') { if (mu.playing) { g.fillStyle = C.accent; g.fillRect(cx - 21, cy - 25, 14, 50); g.fillRect(cx + 7, cy - 25, 14, 50); } else tri(cx, cy, 1, 27); }
       else if (key === 'music:next') { tri(cx - 12, cy, 1); g.fillStyle = C.ink; g.fillRect(cx + 19, cy - 23, 8, 46); }
       else if (key === 'music:shuffle') sign(cx, cy, mu.shuffle ? C.accent : C.dim, SHUFFLE);
       else if (key === 'music:repeat') { sign(cx, cy, mu.repeat === 'off' ? C.dim : C.accent, REPEAT); if (mu.repeat === 'one') text('1', cx, cy + 9, 26, C.accent, { w: 800, align: 'center' }); }
-      else if (key === 'music:list') alpha(mu.count ? 1 : 0.4, () => sign(cx, cy, C.ink, LIST));
+      else if (key === 'music:volume') sign(cx, cy, C.ink, SPEAKER);
       else alpha(still() ? 1 : 0.4, () => text(`+ ${t_('Músicas')}`, cx, cy + 14, 42, C.ink, { w: 800, align: 'center', max: w - 24 }));
     });
+  }
+  function volumes(mu, dx) { // engine, ambience and music
+    box(M + dx, TAB_H + 14, 220, 72, 18, C.line); text(`‹ ${t_('Voltar')}`, M + 110 + dx, TAB_H + 64, 38, C.ink, { w: 800, align: 'center', max: 200 });
+    const lv = mu.level();
+    if (C.rev === 'watts') for (let i = 0; i < 10; i++) { const h = 12 + 60 * lv * (0.35 + 0.65 * Math.abs(Math.sin(i * 1.9 + clock * 7))); box(736 + dx + i * 25, TAB_H + 86 - h, 15, h, 6, C.accent); }
+    else revs(736 + dx, TAB_H + 86, 244, 72, lv, 12);
     VOLUMES.forEach(([key, label], row) => {
-      const y = 378 + row * 86, n = mu.vol[key];
-      text(t_(label), x, y + 56, 42, C.dim, { w: 600, max: 220 });
+      const y = VOL_Y + row * VOL_GAP, n = mu.vol[key];
+      text(t_(label), M + dx, y + 56, 42, C.dim, { w: 600, max: 220 });
       for (const [bx, sign] of [[286, '-'], [896, '+']]) { feedback(`vol:${key}:${sign}`, bx + dx, y + 2, 84, 76); box(bx + dx, y + 2, 84, 76, 18, C.line); g.fillStyle = C.ink; g.fillRect(bx + dx + 24, y + 36, 36, 8); if (sign === '+') g.fillRect(bx + dx + 38, y + 22, 8, 36); }
       for (let i = 0; i < 10; i++) box(392 + dx + i * 49, y + 54 - (14 + i * 3.4), 40, 14 + i * 3.4 + 12, 7, i < n ? C.accent : C.line);
     });
@@ -215,56 +216,69 @@ export function createDash(ctx) {
   const tri = (cx, cy, d, s = 23) => { g.beginPath(); g.moveTo(cx - d * s * 0.7, cy - s); g.lineTo(cx + d * s * 0.9, cy); g.lineTo(cx - d * s * 0.7, cy + s); g.closePath(); g.fillStyle = C.ink; g.fill(); };
   const sign = (cx, cy, color, path) => { g.save(); g.translate(cx - 30, cy - 30); g.scale(2.5, 2.5); g.lineWidth = 2; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = color; g.stroke(path); g.restore(); };
   function trackList(mu, dx) { // five songs a page, the one playing lit
-    const pages = Math.ceil(mu.count / PAGE); page = clamp(page, 0, pages - 1);
-    const head = (bx, w, s, on = true) => { box(bx + dx, TAB_H + 14, w, 72, 18, C.line); alpha(on ? 1 : 0.35, () => text(s, bx + dx + w / 2, TAB_H + 64, 38, C.ink, { w: 800, align: 'center', max: w - 20 })); };
-    head(M, 220, `‹ ${t_('Voltar')}`);
-    text(`${page + 1}/${pages}`, W / 2 + 60 + dx, TAB_H + 64, 36, C.dim, { w: 700, align: 'center' });
-    head(W - M - 260, 120, '▲', page > 0); head(W - M - 120, 120, '▼', page < pages - 1);
+    if (!mu.count) {
+      text(t_('Nenhuma música'), W / 2 + dx, 316, 56, C.dim, { w: 700, align: 'center' });
+      if (!still()) text(t_('Pare a moto para adicionar'), W / 2 + dx, 376, 36, C.dim, { w: 600, align: 'center' });
+      return;
+    }
+    const pages = Math.ceil(mu.count / PAGE), wide = W - 2 * M - (pages > 1 ? 120 : 0);
+    if (mu.index !== shown) { shown = mu.index; page = Math.floor(Math.max(0, mu.index) / PAGE); } // the page follows a new song
+    page = clamp(page, 0, pages - 1);
     for (let i = 0; i < PAGE; i++) {
       const n = page * PAGE + i; if (n >= mu.count) break;
       const y = LIST_Y + i * LINE, on = n === mu.index;
-      if (on) alpha(0.22, () => box(M + dx, y + 3, W - 2 * M, LINE - 6, 14, C.accent));
-      text(on && mu.playing ? '▶' : String(n + 1), M + 36 + dx, y + 52, 34, on ? C.accent : C.dim, { w: 800, align: 'center' });
-      text(mu.nameAt(n), M + 84 + dx, y + 53, 42, on ? C.ink : C.dim, { w: on ? 700 : 500, max: W - 2 * M - 108 });
+      if (on) alpha(0.22, () => box(M + dx, y + 3, wide, LINE - 6, 14, C.accent));
+      text(on && mu.playing ? '▶' : String(n + 1), M + 36 + dx, y + 50, 34, on ? C.accent : C.dim, { w: 800, align: 'center' });
+      text(mu.nameAt(n), M + 84 + dx, y + 52, 42, on ? C.ink : C.dim, { w: on ? 700 : 500, max: wide - 108 });
     }
+    if (pages < 2) return;
+    for (const [y, s, on] of [[LIST_Y, '▲', page > 0], [LIST_Y + 238, '▼', page < pages - 1]]) { box(W - M - 100 + dx, y + 3, 100, 136, 18, C.line); alpha(on ? 1 : 0.35, () => text(s, W - M - 50 + dx, y + 84, 38, C.ink, { w: 800, align: 'center' })); }
+    text(`${page + 1}/${pages}`, W - M - 50 + dx, LIST_Y + 200, 32, C.dim, { w: 700, align: 'center' });
   }
   function musicHit(x, y) {
     const mu = ctx.music;
-    if (listOpen && mu?.count) {
-      if (y < LIST_Y) {
-        if (x < M + 240) listOpen = false;
-        else if (x > W - M - 130) page++;
-        else if (x > W - M - 270) page--;
-        acc = 1; return 'menu';
-      }
-      const n = page * PAGE + Math.floor((y - LIST_Y) / LINE);
-      return n >= page * PAGE && n < Math.min(mu.count, (page + 1) * PAGE) ? `music:pick:${n}` : 'menu';
+    if (volOpen) {
+      if (y < VOL_Y - 30) { if (x < M + 250) { volOpen = false; acc = 1; } return 'menu'; }
+      const key = VOLUMES[Math.min(2, Math.max(0, Math.floor((y - VOL_Y + 14) / VOL_GAP)))][0];
+      if (x < 270) return 'menu';
+      return x < 381 ? `vol:${key}:-` : x > 884 ? `vol:${key}:+` : `vol:${key}:=${Math.min(10, Math.max(1, Math.floor((x - 392) / 49) + 1))}`;
     }
-    if (y < 260) return 'menu';
-    if (y < 368) {
+    if (y >= CTRL_Y - 8) {
       const key = TRANSPORT[Math.min(TRANSPORT.length - 1, Math.max(0, Math.floor((x - M) / (BTN + GAP))))];
-      if (key !== 'music:list') return key;
-      if (mu?.count) { listOpen = true; page = Math.floor(Math.max(0, mu.index) / PAGE); acc = 1; }
-      return 'menu';
+      if (key !== 'music:volume') return key;
+      volOpen = true; acc = 1; return 'menu';
     }
-    const key = VOLUMES[Math.min(2, Math.max(0, Math.floor((y - 378) / 86)))][0];
-    return x < 381 ? `vol:${key}:-` : x > 884 ? `vol:${key}:+` : `vol:${key}:=${Math.min(10, Math.max(1, Math.floor((x - 392) / 49) + 1))}`;
+    if (!mu?.count) return 'menu';
+    const pages = Math.ceil(mu.count / PAGE);
+    if (pages > 1 && x > W - M - 112) { page = clamp(page + (y < LIST_Y + 190 ? -1 : 1), 0, pages - 1); acc = 1; return 'menu'; }
+    const n = page * PAGE + Math.floor((y - LIST_Y) / LINE);
+    return n >= page * PAGE && n < Math.min(mu.count, (page + 1) * PAGE) ? `music:pick:${n}` : 'menu';
   }
   function cells(list, dx) { // 2 x 2 grid
     list.forEach((key, i) => {
       const x = (i % 2) * W / 2 + dx, y = TAB_H + (i >> 1) * CELL_H;
       feedback(key, x + 12, y + 10, W / 2 - 24, CELL_H - 20);
       icon(key, x + M, y + 72, 88, C.accent);
-      text(t_(NAME[key]), x + 162, y + 86, S.label, C.dim, { w: 500 });
-      value(key, x + 160, y + 160, S.value + 4, W / 2 - 186);
-      if (key === 'transito' && ctx.state.options.modo === 'arcade') { padlock(x + 178, y + 204, 34, C.dim); text('ARCADE', x + 208, y + 214, 30, C.dim, { w: 700 }); } else pips(key, x + 162, y + 202);
+      text(t_(NAME[key]), x + 150, y + 86, S.label, C.dim, { w: 500 });
+      value(key, x + 148, y + 160, S.value - 8, W / 2 - 164);
+      if (key === 'transito' && ctx.state.options.modo === 'arcade') { padlock(x + 178, y + 204, 34, C.dim); text('ARCADE', x + 208, y + 214, 30, C.dim, { w: 700 }); } else pips(key, x + 150, y + 202);
     });
   }
+  // the tabs share one type size, with the same air between their names; the hit test reads the same layout
+  function tabLayout() {
+    let size = 46, names, gap;
+    for (;; size--) {
+      names = GROUPS.map(([name]) => width(t_(name), size, 700));
+      gap = (TABS_W - names.reduce((a, b) => a + b, 0)) / names.length;
+      if (gap >= 30 || size <= 30) break;
+    }
+    let x = 0; return { size, tabs: names.map((w) => { const t = { x, w: w + gap, name: w }; x += t.w; return t; }) };
+  }
   function menuScreen() {
-    const tw = TAB_W, k = ease(tabT / 0.24), at = tabFrom + (tab - tabFrom) * k;
-    GROUPS.forEach(([name], i) => text(t_(name), tw * (i + 0.5), 82, 50, i === tab ? C.ink : C.dim, { w: i === tab ? 700 : 500, align: 'center', max: tw - 22 }));
+    const k = ease(tabT / 0.24), { size, tabs } = tabLayout();
+    GROUPS.forEach(([name], i) => text(t_(name), tabs[i].x + tabs[i].w / 2, 82, size, i === tab ? C.ink : C.dim, { w: i === tab ? 700 : 500, align: 'center' }));
     g.strokeStyle = C.ink; g.lineWidth = 7; g.lineCap = 'round'; g.beginPath(); for (const d of [-1, 1]) { g.moveTo(964 - 20, 64 - 20 * d); g.lineTo(964 + 20, 64 + 20 * d); } g.stroke(); // close
-    rule(0, TAB_H - 3, W, 3); box(tw * at + 40, TAB_H - 9, tw - 80, 9, 4, C.accent);
+    rule(0, TAB_H - 3, W, 3); const a = tabs[tabFrom], b = tabs[tab], ux = (t) => t.x + (t.w - t.name) / 2; box(ux(a) + (ux(b) - ux(a)) * k, TAB_H - 9, a.name + (b.name - a.name) * k, 9, 4, C.accent);
     const list = GROUPS[tab][1], dx = (tab >= tabFrom ? 1 : -1) * (1 - k) * 90;
     if (tab === 3) { alpha(k, () => garageTab(dx)); return; }
     if (tab === 4) { alpha(k, () => musicTab(dx)); return; }
@@ -405,7 +419,7 @@ export function createDash(ctx) {
     hit(u, v) {
       const x = u * W, y = v * H;
       if (x < -20 || x > W + 20 || y < -20 || y > H + 20) return null;
-      if (y < TAB_H) { const i = Math.floor(Math.max(0, x) / TAB_W); if (i > 4) return 'close'; if (i !== tab) { listOpen = false; tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
+      if (y < TAB_H) { if (x > TABS_W) return 'close'; const i = Math.max(0, tabLayout().tabs.findIndex((t) => x < t.x + t.w)); if (i !== tab) { volOpen = false; tabFrom = tab; tab = i; tabT = 0; acc = 1; } return 'menu'; }
       if (tab === 3) { if (x < LIST_W) { look = bikes()[Math.min(5, Math.floor((y - TAB_H) / ROW_H))]?.id ?? look; acc = 1; } return 'menu'; }
       if (tab === 4) return musicHit(x, y);
       return GROUPS[tab][1][(x < W / 2 ? 0 : 1) + (y < TAB_H + CELL_H ? 0 : 2)] ?? 'menu';
