@@ -6,13 +6,13 @@ import { asphaltTextures, groundTextures, waveTexture, foliageAtlas, signAtlas }
 
 // uS*: rider distance wrapped to the tile sizes used by shaders that live in rider space
 export const U = {
-  uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0.35 }, uSeason: { value: new THREE.Vector4() }, uFrost: { value: 0 }, uCloudY: { value: -999 }, uCloudAmt: { value: 0 },
+  uRush: { value: 0 }, uTime: { value: 0 }, uNight: { value: 0 }, uWet: { value: 0 }, uSnow: { value: 0 }, uRain: { value: 0 }, uWind: { value: 0.35 }, uSeason: { value: new THREE.Vector4() }, uFrost: { value: 0 }, uCloudY: { value: -999 }, uCloudAmt: { value: 0 },
   uNearEnd: { value: 2000 }, uS: { value: 0 }, uFogCap: { value: 0.86 }, uFarCap: { value: 0.60 }, uHeroCap: { value: 0.50 }, uSunCol: { value: new THREE.Color(0, 0, 0) }, uSunView: { value: new THREE.Vector3(0, 1, 0) },
   uAsphalt: { value: null }, uAsphaltN: { value: null }, uGround: { value: null }, uGroundN: { value: null }, uWaves: { value: null }, uRelief: { value: null },
 };
 
 const HEAD = /* glsl */`
-uniform float uTime, uNight, uWet, uRain, uWind, uFrost, uSnow, uCloudY, uCloudAmt, uNearEnd, uS, uFogCap, uFarCap, uHeroCap;
+uniform float uRush, uTime, uNight, uWet, uRain, uWind, uFrost, uSnow, uCloudY, uCloudAmt, uNearEnd, uS, uFogCap, uFarCap, uHeroCap;
 uniform vec3 uSunCol, uSunView; uniform vec4 uSeason; // spring, summer, autumn, winter weights; uFrost = fresh snow cover
 uniform sampler2D uAsphalt, uAsphaltN, uGround, uGroundN, uWaves;
 float h21(vec2 p){ vec3 q = fract(vec3(p.xyx) * 0.1031); q += dot(q, q.yzx + 33.33); return fract((q.x + q.y) * q.z); }
@@ -72,7 +72,7 @@ export function createMaterials(T) {
     vMain: 'vRoad = aRoad; vRoad2 = aRoad2; vPos = position; vDir = aDir;',
     fHead: /* glsl */`
       varying vec4 vRoad; varying vec4 vRoad2; varying vec3 vPos; varying float vDir;
-      float rRough, rWet, rPud; vec2 rN;
+      float rRough, rWet, rPud; vec2 rN; vec3 rStud;
       // rings of falling drops: slope of expanding circles, one drop per cell and beat
       vec2 rings(vec2 p, float seed){
         vec2 c = floor(p), f = fract(p) - 0.5; float h = h21(c + seed), t = uTime * 1.6 + h * 7.0, k = fract(t); vec2 o = (vec2(h21(c + seed + floor(t)), h21(c - seed - floor(t))) - 0.5) * 0.5;
@@ -110,6 +110,14 @@ export function createMaterials(T) {
         float near = 1.0 - smoothstep(30.0, 110.0, dist);
         asp *= 1.0 - 0.5 * a3.a * smoothstep(0.55, 0.75, a2.b) * near;   // cracks
         asp *= 1.0 - 0.5 * stripe(lat - 0.16, 0.012) * near;              // paving joint
+        // what makes the surface run: tar joints across the lanes, slabs of different tone, skid marks, and long worn streaks that come out with speed
+        float slab = floor(sl / 12.0), sh1 = h21(vec2(slab + 1.0, 7.0)), jl = sl - slab * 12.0 - 2.0 - 8.0 * sh1 + (a3.b - 0.5) * 0.5, fj = fwidth(sl) + 0.005;
+        asp *= 0.90 + 0.20 * h21(vec2(floor((sl + 5.0) / 24.0), step(0.0, lat) + 3.0));
+        asp *= 1.0 - 0.55 * (1.0 - smoothstep(0.06, 0.07 + fj, abs(jl))) * min(1.0, 0.14 / fj) * step(0.25, sh1) * step(lat * (sh1 > 0.62 ? 1.0 : -1.0), sh1 > 0.45 ? 99.0 : 0.0);
+        float skid = step(0.72, h21(vec2(floor(sl / 48.0), 21.0))), sq = mod(sl, 48.0), sc = lat - hf * 0.5 * sign(sh1 * 0.0 + h21(vec2(floor(sl / 48.0), 5.0)) - 0.35) - (sq - 24.0) * 0.012;
+        asp *= 1.0 - 0.5 * skid * (stripe(abs(sc) - 0.72, 0.10)) * smoothstep(2.0, 12.0, sq) * smoothstep(46.0, 30.0, sq) * (0.5 + a1.r);
+        float lines = texture2D(uAsphalt, vec2(lat / 3.1, sl / 190.0)).r - 0.45;
+        asp *= 1.0 + uRush * (1.0 - smoothstep(14.0, 60.0, dist)) * clamp(lines * 1.9, -0.45, 0.75);
         // markings
         float wear = smoothstep(0.12, 0.55, a1.r * 0.55 + a3.b * 0.65) * (0.72 + 0.28 * a2.b);
         float dash = smoothstep(0.0, 0.06 + fwidth(sl), mod(sl, 12.0) - 1.0) * (1.0 - smoothstep(5.0, 5.06 + fwidth(sl), mod(sl, 12.0)));
@@ -119,6 +127,11 @@ export function createMaterials(T) {
         vec3 paintC = mix(vec3(0.74, 0.74, 0.70), vec3(0.78, 0.46, 0.045), vRoad2.z);
         asp = mix(asp, paintC, centre * wear * 0.94);
         asp = mix(asp, vec3(0.74, 0.74, 0.70), edge * wear * 0.9);
+        // reflective studs beside the lines, every 6 m: dots by day, running lights in the headlamp at night
+        float sz = mod(sl + 3.0, 6.0) - 3.0, fz = fwidth(sl), stud = (1.0 - smoothstep(0.07, 0.08 + fz, abs(sz))) * min(1.0, 0.16 / max(fz, 0.01));
+        stud *= max(stripe(al - (hf - 0.16), 0.065), max(multi * stripe(al - hf * 0.5 - 0.16, 0.06), stripe(lat + 0.28, 0.06))) * (1.0 - smoothstep(60.0, 150.0, dist)) * step(0.3, vRoad2.y + step(1.5, vRoad2.x));
+        rStud = stud * mix(vec3(1.0, 0.93, 0.78), vec3(1.0, 0.48, 0.10), step(abs(lat), 1.0) * vRoad2.z);
+        asp = mix(asp, vec3(0.85, 0.80, 0.66), stud * 0.9);
         // ragged asphalt border fading into the gravel shoulder
         float bord = smoothstep(-0.05, 0.13, al - hf - (a3.b - 0.5) * 0.5);
         vec3 grav = mix(vColor.rgb, vec3(0.115, 0.105, 0.090), smoothstep(0.35, 0.5, vColor.b) * uSnow * min(1.0, uSeason.x * 0.75 + uSeason.y + uSeason.z * 0.7)) * (0.45 + 1.15 * a1.r) * (0.75 + 0.5 * a3.b);
@@ -145,6 +158,7 @@ export function createMaterials(T) {
         normal = normalize(normal - (viewMatrix * vec4(rN.x, 0.0, -rN.y, 0.0)).xyz * 0.42);` : '',
       emissivemap_fragment: /* glsl */`@
         {
+          totalEmissiveRadiance += rStud * max(uNight, 0.6 * smoothstep(1.0, 2.0, vRoad2.x)) * 5.0 * smoothstep(1.5, 9.0, length(vViewPosition));
           // pools of light under the lamps, every 32 m on both sides
           float ls = mod(sl, 32.0) - 16.0, la = al - hf + 1.0;
           float pool = exp(-(ls * ls) / 95.0 - (la * la) / 34.0) + 0.10;

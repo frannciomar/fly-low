@@ -120,6 +120,11 @@ function thunder(ch, t0, g, long) { // the crack overhead, then the sky falling 
   }
   boom(ch, t0, 41, 1.3 * g, 2.2, 1.6);
 }
+function sizzle(ch, t0, dur, g) { // metal still white from the cut: a spitting hiss, drops of steel popping as they cool
+  const n = Math.floor(dur * RATE), s = Math.floor(t0 * RATE);
+  for (const d of ch) { const x = unit(filt(band(n, RATE, 2600, 12000), RATE, 'peak', 5200, 1.2, 6)), w = wander(n, dur * 70, 0.1, 1.3, 2); for (let i = 0; i < n && s + i < d.length; i++) { const u = i / n; d[s + i] += x[i] * w[i] * g * Math.min(1, u * 20) * (1 - u) ** 1.7; } }
+  for (let k = 0; k < dur * 70; k++) { const u = rnd() ** 1.5, a = range(1, 5) * g * (1 - u); strike(ch, RATE, t0 + dur * u, range(-0.95, 0.95), a, 0.0005, [[range(1800, 5200), 420, 1], [range(500, 1100), 300, 0.7]], 0.02, false, 0.8); }
+}
 function done(ch, rms, wet = 0.4, dark = 3200, push = 0.8, tail = 0.4) { space(ch, RATE, 0.9, wet, dark, false); for (const d of ch) { for (let i = 0; i < d.length; i++) d[i] = Math.tanh(d[i] * push); } return { rate: RATE, ch: normalise(fadeEnd(ch, RATE, tail), rms) }; }
 
 const WEAPONS = {
@@ -135,7 +140,8 @@ const WEAPONS = {
     swish(ch, 0, 0.16, 8800, 1500, 1.5, -0.7, 0.7);
     wash(ch, 0.02, 0.34, 1100, 8200, (u) => Math.min(1, u * 14) * (1 - u) ** 1.2, 0.8, 2900);
     for (let k = 0; k < 90; k++) strike(ch, RATE, 0.02 + 0.32 * rnd(), range(-0.6, 0.6), range(1, 3), 0.0006, [[range(1400, 5200), 160, 1]], 0.04, false, 0.5);
-    boom(ch, 0.01, 62, 0.8, 9, 0.6);
+    boom(ch, 0.01, 52, 1.5, 5, 1);
+    tone(ch, 0, 0.3, 0, (u) => 190 - 110 * u, (u) => 0.55 * (1 - u) ** 1.5, square); sizzle(ch, 0.06, 1.9, 0.5); // the blade is plasma: it hums as it goes through
     for (const [t, pan, a] of [[0.36, -0.7, 11], [0.5, 0.75, 11], [0.86, -0.8, 5], [1.05, 0.85, 5]]) { clang(ch, t, pan, a, range(85, 130), 13); clang(ch, t, pan, a * 0.6, range(380, 620), 15, 9, 0.4); }
     wash(ch, 0.5, 1.6, 700, 6000, (u) => hann(u * 0.6 + 0.3) * (1 - u), 0.22, 2300); bits(ch, 0.3, 1.6, 90, 2500, 8000, 1.3);
     return done(ch, 0.24);
@@ -150,7 +156,7 @@ const WEAPONS = {
   },
   hitGrito() { // N-wave: two cracks a breath apart, then every pane and panel lets go
     const ch = stereo(RATE, 2.4);
-    for (const [t, g] of [[0, 1], [0.055, 0.85]]) { boom(ch, t, 58, 1.7 * g, 6, 0.9); wash(ch, t, 0.12, 300, 11000, (u) => (1 - u) ** 5, 2.4 * g); }
+    for (const [t, g] of [[0, 1], [0.055, 0.85]]) { boom(ch, t, 44, 2 * g, 4.2, 1.2); wash(ch, t, 0.12, 300, 11000, (u) => (1 - u) ** 5, 2.4 * g); }
     bits(ch, 0.03, 1.8, 330, 2600, 9500, 2.4, 170);
     for (let k = 0; k < 40; k++) { const f = range(1500, 5200), q = range(10, 28); stamp(ch, RATE, 0.06 + 1.3 * rnd() ** 1.8, 0.3, range(-1, 1), (t, u) => 0.11 * (1 - u) * Math.exp(-t * q) * S(TAU * f * t), false); }
     for (const [t, p, a] of [[0.02, 0, 12], [0.3, -0.6, 6], [0.62, 0.6, 7], [1.05, -0.3, 4]]) clang(ch, t, p, a, range(80, 160), 12);
@@ -166,7 +172,7 @@ const WEAPONS = {
     const ch = stereo(RATE, 4);
     wash(ch, 0, 0.05, 900, 13000, (u) => (1 - u) ** 2, 2); zap(ch, 0, 0.42, 1.5); thunder(ch, 0.17, 1.15, 3);
     for (let k = 0; k < 7; k++) zap(ch, 0.6 + 1.5 * rnd(), range(0.03, 0.12), range(0.2, 0.5));
-    clang(ch, 0.2, 0, 8, 96, 11); bits(ch, 0.25, 1.6, 90, 2200, 7000, 1);
+    clang(ch, 0.2, 0, 8, 96, 11); bits(ch, 0.25, 1.6, 90, 2200, 7000, 1); sizzle(ch, 0.5, 1.6, 0.3);
     return done(ch, 0.25, 0.5, 2600, 0.6, 1.4);
   },
   goGarra() { // coils energise, the claw flies out on its cable
@@ -178,7 +184,7 @@ const WEAPONS = {
   },
   hitGarra() { // the jaws shut, the body groans on the magnet, and it is thrown away
     const ch = stereo(RATE, 2.4);
-    clang(ch, 0, 0, 17, 105, 9, 14, 1.1); clang(ch, 0.025, 0.2, 12, 330, 10, 12, 0.9); clang(ch, 0.06, -0.2, 8, 880, 14, 8, 0.6); boom(ch, 0, 55, 1.3, 7, 0.8);
+    clang(ch, 0, 0, 17, 105, 9, 14, 1.1); clang(ch, 0.025, 0.2, 12, 330, 10, 12, 0.9); clang(ch, 0.06, -0.2, 8, 880, 14, 8, 0.6); boom(ch, 0, 43, 1.9, 4.6, 1.1); wash(ch, 0, 0.09, 200, 5000, (u) => (1 - u) ** 3, 1.5);
     tone(ch, 0.02, 0.85, 0, (u) => 100 + 26 * u, (u) => 0.5 * (1 - u), square);
     let x = new Float32Array(Math.floor(0.7 * RATE)), ph = 0, j = 1; for (let i = 0; i < x.length; i++) { if (rnd() < 0.006) j = range(0.7, 1.35); const w = ph; ph += 88 * j * (1 + 0.9 * i / x.length) / RATE; if ((ph | 0) > (w | 0)) x[i] = 1; }
     const y = new Float32Array(x.length); for (const [f, g] of [[610, 1], [1090, 0.9], [1890, 0.7], [3200, 0.4]]) mix(y, filt(x.slice(), RATE, 'bp', f, 8, 0, false), g); unit(y);
@@ -196,7 +202,7 @@ const WEAPONS = {
   },
   hitAgua() { // the jet meets steel: a hiss that saws, the sheet parts, a wall of water falls on what is left
     const ch = stereo(RATE, 2.8);
-    wash(ch, 0, 0.07, 500, 13000, (u) => (1 - u) ** 2, 2.3); boom(ch, 0, 60, 1.6, 7, 0.8); clang(ch, 0, 0, 12, 118, 12);
+    wash(ch, 0, 0.07, 500, 13000, (u) => (1 - u) ** 2, 2.3); boom(ch, 0, 46, 2, 4.6, 1.1); clang(ch, 0, 0, 12, 118, 12);
     wash(ch, 0.01, 0.46, 2400, 13000, (u) => Math.min(1, u * 20) * (1 - 0.5 * u) * Math.min(1, (1 - u) * 6) * (0.75 + 0.25 * S(u * 190)), 1.2, 5200); // cutting
     for (let k = 0; k < 80; k++) strike(ch, RATE, 0.02 + 0.44 * rnd(), range(-0.6, 0.6), range(0.8, 2.6), 0.0006, [[range(1500, 4800), 170, 1]], 0.04, false, 0.5);
     for (const d of ch) { // the splash: a body of water, then heavy drops
@@ -231,6 +237,40 @@ const OTHER = {
     tone(ch, 0.02, 1, -0.15, (u) => 90 + 420 * u * u, (u) => 0.5 * u * (1 - ease(u, 0.88, 1)), square); tone(ch, 0.02, 1, 0.2, (u) => 520 + 2700 * u * u, (u) => 0.2 * u * (1 - ease(u, 0.88, 1)));
     swish(ch, 0.1, 0.95, 400, 6000, 0.75, 0, 0); boom(ch, 0.94, 56, 1.4, 7, 0.55); wash(ch, 0.94, 0.4, 300, 6000, (u) => (1 - u) ** 4, 0.9);
     return done(ch, 0.19, 0.3, 4200, 0.85, 0.25);
+  },
+  impact() { // under every weapon: the weight of a ton and a half stopped in the air. Sub-bass drop, buckling, what rains down afterwards
+    const ch = stereo(RATE, 2.6), n = ch[0].length;
+    for (const d of ch) {
+      const lo = unit(band(n, RATE, 35, 210)), md = unit(band(n, RATE, 160, 1000)), w = wander(n, 70, 0, 1.3, 1.8); let p = 0;
+      for (let i = 0; i < n; i++) { const t = i / RATE; p += (29 + 92 * Math.exp(-t * 7)) / RATE; d[i] += Math.min(1, t * 700) * (1.9 * Math.tanh(2.2 * S(TAU * p)) * Math.exp(-t * 2.1) + lo[i] * 1.1 * Math.exp(-t * 3) * (0.4 + w[i]) + md[i] * (1.5 * Math.exp(-t * 22) + 0.7 * w[i] * Math.exp(-t * 3.2))); }
+    }
+    for (const [t, p, a] of [[0.01, 0, 9], [0.09, -0.4, 6], [0.2, 0.5, 5], [0.95, -0.8, 5], [1.25, 0.7, 4], [1.6, -0.5, 3]]) clang(ch, t, p, a, range(62, 140), 10, 12, 0.8);
+    bits(ch, 0.25, 2, 110, 1500, 6500, 1.1, 200);
+    return done(ch, 0.27, 0.55, 1700, 0.8, 0.9);
+  },
+  splitPass() { // both halves go by, one at each ear, still burning
+    const ch = stereo(RATE, 1.5);
+    for (const [c, t0] of [[0, 0.1], [1, 0.16]]) {
+      const d = ch[c], o = ch[1 - c], n = d.length, air = unit(band(n, RATE, 180, 3200)), low = unit(band(n, RATE, 50, 240)), fire = unit(band(n, RATE, 1200, 8000)), w = wander(n, 75, 0.1, 1.4, 1.7);
+      for (let i = 0; i < n; i++) { const t = i / RATE - t0, e = t < 0 ? Math.exp(t * 42) : Math.exp(-t * 7), v = e * (air[i] * 0.9 + low[i] * 1.2 + fire[i] * w[i] * 0.6) * Math.min(1, i / 200); d[i] += v; o[i] += v * 0.22; }
+      for (let k = 0; k < 26; k++) strike(ch, RATE, t0 + 0.5 * rnd() ** 1.6, c ? 0.8 : -0.8, range(1, 4), 0.001, [[range(300, 900), 40, 1], [range(1100, 2600), 90, 0.7]], 0.14, false, 0.4);
+    }
+    return done(ch, 0.2, 0.2, 3800, 0.85, 0.5);
+  },
+  charge() { // the near miss feeds the guardian: a breath drawn in, a cell filling, a latch. Rises with the level (audio.js)
+    const ch = stereo(RATE, 0.85);
+    swish(ch, 0, 0.26, 700, 5200, 0.55, -0.6, 0.6);
+    for (const [k, a, p] of [[1, 1, 0], [2.01, 0.45, -0.4], [3.02, 0.3, 0.4]]) tone(ch, 0.02, 0.3, p, (u) => k * (230 + 430 * u ** 1.5), (u) => 0.34 * a * Math.min(1, u * 9) * (1 - u) ** 0.35);
+    strike(ch, RATE, 0.3, 0, 3.4, 0.0015, [[660, 9, 1.5], [1320, 12, 1], [1985, 16, 0.7], [3320, 24, 0.4], [165, 24, 1.6]], 0.55, false, 0.5);
+    boom(ch, 0.3, 84, 0.75, 15, 0.3);
+    return done(ch, 0.17, 0.3, 5600, 0.9, 0.25);
+  },
+  chargeEmpty() { // the cells give out: turbine running down, two dead relays, a low warning in the chest
+    const ch = stereo(RATE, 1.35);
+    tone(ch, 0, 0.8, 0, (u) => 520 * Math.pow(0.12, u), (u) => 0.5 * (1 - u) ** 0.9, square); tone(ch, 0, 0.7, 0.2, (u) => 1900 * Math.pow(0.1, u), (u) => 0.15 * (1 - u) ** 1.5);
+    for (const t of [0.34, 0.5]) { clang(ch, t, 0, 5, 240, 24, 9, 0.25); boom(ch, t, 58, 0.9, 13, 0.35); }
+    wash(ch, 0.5, 0.75, 900, 5200, (u) => Math.min(1, u * 16) * (1 - u) ** 2.2, 0.35, 2100); // pressure let go
+    return done(ch, 0.17, 0.3, 2600, 0.85, 0.3);
   },
   powerOff() {
     const ch = stereo(RATE, 1);

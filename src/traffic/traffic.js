@@ -70,7 +70,7 @@ export function create(ctx) {
   const target = { x: 0, y: 0, z: 0, halfW: 0.9, halfL: 2.3, height: 1.5, type: 'sedan', dir: 1, kind: 'front' };
   let hit = null;
   function strike(c, d0, d1, l0, l1, H, W) {
-    if (ctx.power?.active) { smash(c, ctx.power.kind); return; } // arcade: whatever is touched, from the front or from the side, is destroyed
+    if (ctx.power?.active && (ctx.power.guard?.(uid(c)) ?? true)) { smash(c, ctx.power.kind); return; } // arcade: whatever is touched is destroyed, while the angel has energy for it
     const kind = hitInfo.side || (c.police && (d0 < 0 || Math.abs(state.speed - c.v) < 14)) ? 'side' : 'front', s = c.s, lat = c.lat, k = hitInfo.t; // a pursuer from behind only ever leans on the rider
     // at speed one frame covers metres: put it back at the moment of contact
     if (kind === 'front') { c.s = state.s + Math.sign(d0 + (d1 - d0) * k || 1) * H; c.lat = state.x + l0 + (l1 - l0) * k; }
@@ -82,7 +82,7 @@ export function create(ctx) {
   }
 
   const F = { x: 0, y: 0, z: 0, fx: 0, fy: 0, fz: -1, rx: 1, ry: 0, rz: 0, ux: 0, uy: 1, uz: 0 };
-  // ---- arcade power: targets for the mascot, and the destruction itself -----------------------------
+  // ---- arcade power: targets for the guardian angel, and the destruction itself -----------------------------
   const havoc = createHavoc(scene, ctx, { atlas, mobile, uniforms, models, fx, debris, frameAt, F, extra, write });
   const uid = (c) => c.gen * 64 + c.id, slots = sim.pool.map(() => ({ id: 0, s: 0, lat: 0, x: 0, y: 0, z: 0, halfL: 2, halfW: 1, height: 1.5, type: '', police: false, barricade: false, d: 0 })), list = [];
   const gone = { id: 0, kind: '', x: 0, y: 0, z: 0, type: '', police: false, barricade: false, side: 0 };
@@ -165,7 +165,7 @@ export function create(ctx) {
       // the moment the two centres pass each other
       if (riding && !c.near && !c.police && d0 > 0 && d1 <= 0) {
         const k = d0 / (d0 - d1), lat = l0 + (l1 - l0) * k, gap = Math.abs(lat) / slope - c.halfW - RIDER_W, rel = state.speed - c.v * c.dir;
-        if (gap < (c.dir < 0 ? 1.7 : 1.35) && rel > 11) { c.near = true; events.emit('nearMiss', { side: Math.sign(lat) || 1, speed: rel }); }
+        if (gap < (c.dir < 0 ? 1.7 : 1.35) && rel > 11) { c.near = true; events.emit('nearMiss', { side: Math.sign(lat) || 1, speed: rel, gap: Math.max(0, gap) }); }
       }
     }
     return false;

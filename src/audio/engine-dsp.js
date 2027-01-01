@@ -5,6 +5,8 @@
 // one header waveguide per cylinder (slightly different lengths: the real source of the half-order growl) -> collector and tailpipe waveguide -> saturation -> silencer resonances.
 // Beside it: airbox roar, centrifugal blower whine with its surge chirp on a closed throttle,
 // straight-cut gears, valve train, starter motor, overrun pops, and the hollow note of engine braking.
+// Irregularity is what makes it alive: cylinders that never burn alike, a spark that wanders at idle, pops that come in
+// clusters, a bark when the quickshifter gives the spark back, a gulp of air when the throttle is snapped open.
 
 const TAU = Math.PI * 2;
 export const ENGINE_PARAMS = ['rpm', 'load', 'ignition', 'crackle', 'starter', 'limiter', 'brake', 'tape', 'level', 'bike'];
@@ -42,20 +44,21 @@ class Pipe { // open pipe: inverted, damped reflection
 // Six machines, one model. fire = when each cylinder lights within the two turns of a cycle (the whole
 // character of an engine is there), str = how hard, head / tail = pipe echoes in seconds, res = silencer modes
 // [Hz, Q, level], idle / max = rev range that the 0..1 rev counter covers, tau = length of the pulse (big pistons are
-// slower), whine = [order of the crank, level] x3, chirp = closed-throttle surge, trim = loudness match.
+// slower), ragged = how unevenly the cylinders burn at idle, miss = odds of a weak stroke there, horn = intake trumpet [Hz, Q, level],
+// whine = [order of the crank, level] x3, chirp = closed-throttle surge, trim = loudness match.
 export const BIKES = { // superbikes, all of them: only what drives the rear wheel differs
   // flat-plane inline four, centrifugally supercharged: the highest, cleanest scream
-  japao: { idle: 1300, max: 14300, fire: [0, 0.2585, 0.4965, 0.7415], str: [1, 0.74, 1.2, 0.86], head: [0.00152, 0.00171, 0.00144, 0.00183], tail: 0.0061, res: [[148, 1, 0.8], [560, 1.3, 1], [1450, 1.7, 1.15], [3100, 1.4, 1.2]], tau: 1.35, drive: 1, roar: 0.8, whine: [[27.6, 0.12], [18.35, 0.09], [9.2, 0.05]], spool: 0.16, chirp: 1, gear: 1, valve: 1, clutch: 0, lope: 0.09, pop: 1, trim: 1 },
+  japao: { idle: 1300, max: 14300, fire: [0, 0.2585, 0.4965, 0.7415], str: [1, 0.74, 1.2, 0.86], head: [0.00152, 0.00171, 0.00144, 0.00183], tail: 0.0061, res: [[148, 1, 0.8], [560, 1.3, 1], [1450, 1.7, 1.15], [3100, 1.4, 1.2]], tau: 1.35, drive: 1, roar: 0.8, whine: [[27.6, 0.12], [18.35, 0.09], [9.2, 0.05]], spool: 0.16, chirp: 1, gear: 1, valve: 1, clutch: 0, lope: 0.12, ragged: 0.8, miss: 0.03, horn: [1750, 2.6, 0.7], pop: 1, trim: 1 },
   // cross-plane inline four: 270-180-90-180, a full, growling scream
-  brasil: { idle: 1300, max: 13800, fire: [0, 0.375, 0.625, 0.75], str: [1.15, 0.95, 1, 0.88], head: [0.0021, 0.0024, 0.002, 0.0026], tail: 0.0078, res: [[140, 1.2, 1.15], [450, 1.5, 1.6], [1150, 1.6, 1.15], [2700, 1.3, 0.8]], tau: 1.75, drive: 1.25, roar: 1.4, whine: [[11.3, 0.02], [6.1, 0.02], [17, 0.012]], spool: 0.1, chirp: 0, gear: 0.8, valve: 0.9, clutch: 0, lope: 0.1, pop: 1.4, trim: 0.95 },
+  brasil: { idle: 1300, max: 13800, fire: [0, 0.375, 0.625, 0.75], str: [1.15, 0.95, 1, 0.88], head: [0.0021, 0.0024, 0.002, 0.0026], tail: 0.0078, res: [[140, 1.2, 1.15], [450, 1.5, 1.6], [1150, 1.6, 1.15], [2700, 1.3, 0.8]], tau: 1.75, drive: 1.25, roar: 1.4, whine: [[11.3, 0.02], [6.1, 0.02], [17, 0.012]], spool: 0.1, chirp: 0, gear: 0.8, valve: 0.9, clutch: 0, lope: 0.14, ragged: 1.1, miss: 0.05, horn: [1480, 2.4, 0.9], pop: 1.4, trim: 0.95 },
   // ELECTRIC: rotor, reduction gears and a high-voltage inverter (see stepE); one speed, no exhaust, never shifts
   italia: { electric: true, idle: 600, max: 20000, fire: [0], str: [1], head: [0.002], tail: 0.005, res: [[95, 1.3, 1.5], [230, 1.6, 1.3], [640, 2, 1], [1700, 1.6, 0.8]], spool: 0.1, trim: 1.05 },
   // short-stroke 90 degree racing V-twin at 11 800: the deepest of the six, but a tearing bellow, not a cruiser
-  eua: { idle: 1350, max: 11800, fire: [0, 0.375], str: [1.12, 1], head: [0.0017, 0.0022], tail: 0.0066, res: [[118, 1.2, 1.5], [330, 1.6, 1.3], [1050, 1.8, 1.25], [2700, 1.4, 0.9]], tau: 1.7, drive: 1.9, roar: 1.5, whine: [[19, 0.012], [9, 0.012], [13, 0.01]], spool: 0.1, chirp: 0, gear: 0.9, valve: 1.4, clutch: 0.7, lope: 0.12, pop: 1.9, trim: 1.26 },
+  eua: { idle: 1350, max: 11800, fire: [0, 0.375], str: [1.12, 1], head: [0.0017, 0.0022], tail: 0.0066, res: [[118, 1.2, 1.5], [330, 1.6, 1.3], [1050, 1.8, 1.25], [2700, 1.4, 0.9]], tau: 1.7, drive: 1.9, roar: 1.5, whine: [[19, 0.012], [9, 0.012], [13, 0.01]], spool: 0.1, chirp: 0, gear: 0.9, valve: 1.4, clutch: 0.7, lope: 0.17, ragged: 1.25, miss: 0.07, horn: [1250, 2.2, 0.8], pop: 1.9, trim: 1.2 },
   // even inline triple at 14 000: hollow, singing, intake howling like a wind instrument
-  noruega: { idle: 1300, max: 14000, fire: [0, 0.336, 0.664], str: [1, 0.92, 1.06], head: [0.0016, 0.0019, 0.00145], tail: 0.0069, res: [[130, 1.1, 0.7], [470, 2.8, 1.6], [1320, 3.4, 1.5], [2900, 1.8, 0.8]], tau: 1.5, drive: 0.75, roar: 1.6, whine: [[21.5, 0.05], [30, 0.025], [10.7, 0.02]], spool: 0.12, chirp: 0, gear: 1.1, valve: 0.7, clutch: 0, lope: 0.08, pop: 0.7, trim: 1.26 },
+  noruega: { idle: 1300, max: 14000, fire: [0, 0.336, 0.664], str: [1, 0.92, 1.06], head: [0.0016, 0.0019, 0.00145], tail: 0.0069, res: [[130, 1.1, 0.7], [470, 2.8, 1.6], [1320, 3.4, 1.5], [2900, 1.8, 0.8]], tau: 1.5, drive: 0.75, roar: 1.6, whine: [[21.5, 0.05], [30, 0.025], [10.7, 0.02]], spool: 0.12, chirp: 0, gear: 1.1, valve: 0.7, clutch: 0, lope: 0.11, ragged: 0.8, miss: 0.03, horn: [1620, 4.2, 1.5], pop: 0.7, trim: 1.2 },
   // V4 straight from a race grid, twin-pulse: two close, a gap, two close. A dense, dark, tearing roar
-  russia: { idle: 1400, max: 13600, fire: [0, 0.125, 0.4028, 0.5278], str: [1.15, 0.85, 1.1, 0.8], head: [0.0023, 0.0018, 0.0026, 0.002], tail: 0.0088, res: [[98, 1.4, 1.7], [255, 1.8, 1.35], [760, 1.8, 1.1], [2100, 1.4, 0.8]], tau: 1.8, drive: 1.6, roar: 1, whine: [[16.5, 0.03], [24, 0.02], [8.25, 0.02]], spool: 0.1, chirp: 0, gear: 1.7, valve: 1.1, clutch: 0, lope: 0.09, pop: 1.3, trim: 1.1 },
+  russia: { idle: 1400, max: 13600, fire: [0, 0.125, 0.4028, 0.5278], str: [1.15, 0.85, 1.1, 0.8], head: [0.0023, 0.0018, 0.0026, 0.002], tail: 0.0088, res: [[98, 1.4, 1.7], [255, 1.8, 1.35], [760, 1.8, 1.1], [2100, 1.4, 0.8]], tau: 1.8, drive: 1.6, roar: 1, whine: [[16.5, 0.03], [24, 0.02], [8.25, 0.02]], spool: 0.1, chirp: 0, gear: 1.7, valve: 1.1, clutch: 0, lope: 0.14, ragged: 1.15, miss: 0.05, horn: [1120, 2.2, 0.8], pop: 1.3, trim: 1.1 },
 };
 export const BIKE_LIST = Object.keys(BIKES);
 
@@ -74,16 +77,19 @@ export class EngineDSP {
     this.pop = 0; this.popLp = 0; this.valve = 0; this.nPrev = 0; this.hissLp = 0; this.air = 0;
     this.dcX = this.dcY = 0; this.g1 = this.g2 = this.st1 = this.st2 = 0; this.b1 = this.b2 = this.b3 = 0; this.shaft = 0;
     this.boost = 0; this.surge = 0; this.surgeP = 0; this.surgeC = 0; this.wasOpen = false;
+    this.weak = new Float32Array(8); this.late = 0; this.rich = 0; this.bark = 0; this.offT = 0; this.cluster = 0; this.clusterT = 0; this.thump = 0; this.gulp = 0;
+    this.crankT = 0; this.stSpin = 0; this.brush = 0;
     this.fit(bike);
     this.in1 = new Resonator(sr, 390, 1.5);
     this.in2 = new Resonator(sr, 1050, 2.0);
+    this.thud = new Resonator(sr, 165, 1.1); // the body of a pop: gas going off in the silencer
     this.air1 = new Resonator(sr, 3600, 0.9);
     this.lpL = this.lpR = 0;
     this.frac = 1; this.l0 = this.l1 = this.rr0 = this.rr1 = 0; this.L = this.R = 0;
     const k = (tc) => 1 - Math.exp(-1 / (tc * sr));
     this.kRpm = k(0.018); this.kLoad = k(0.02); this.kLevel = k(0.03); this.kPop = Math.exp(-1 / (0.007 * sr));
     this.kValve = Math.exp(-1 / (0.0008 * sr)); this.kHunt = k(0.25); this.kRattle = Math.exp(-1 / (0.006 * sr)); this.kDown = k(0.05);
-    this.kSurge = Math.exp(-1 / (0.3 * sr)); this.kSag = k(0.012); this.kLope = k(0.12); this.kIgn = k(0.004); this.kTurb = k(0.0011);
+    this.kSurge = Math.exp(-1 / (0.3 * sr)); this.kSag = k(0.012); this.kLope = k(0.12); this.kIgn = k(0.004); this.kTurb = k(0.0011); this.kGulp = Math.exp(-1 / (0.05 * sr)); this.kSpin = k(0.05); this.kFree = k(0.16); this.kThump = Math.exp(-1 / (0.011 * sr));
     this.kTape = 1 - Math.pow(1 - 0.0004, 48000 / sr);
   }
 
@@ -93,6 +99,8 @@ export class EngineDSP {
     this.head = P.head.map((t) => new Pipe(sr, t, 0.46, 0.6));
     this.tail = new Pipe(sr, P.tail, 0.5, 0.3);
     [this.r1, this.r2, this.r3, this.r4] = P.res.map(([f, q]) => new Resonator(sr, f, q));
+    const H = P.horn || [1700, 2.5, 0]; this.in3 = new Resonator(sr, H[0], H[1]); this.hornG = H[2];
+    this.weak.fill(0); this.late = this.rich = this.bark = this.offT = this.thump = this.gulp = 0;
     this.kUp = 1 - Math.exp(-1 / (P.spool * sr)); this.boost = 0; this.surge = 0; this.rattle = 0;
     this.e0 = this.e1 = this.e2 = this.e3 = this.e4 = this.e5 = this.arc = this.arcLp = this.arcT = this.charge = 0;
     this.p1 = this.p2 = this.n1 = this.i1 = this.i2 = this.imp = this.impNext = 0;
@@ -114,15 +122,21 @@ export class EngineDSP {
     this.sStart += (this.starter - this.sStart) * this.kLevel;
     this.sBrake += (this.brake - this.sBrake) * this.kLevel;
     this.sIgn += (this.ignition - this.sIgn) * this.kIgn;
+    if (this.load - this.sLoad > 0.3) this.gulp = Math.min(1, this.gulp + (this.load - this.sLoad) * 0.004);
+    this.gulp *= this.kGulp;
     const load = this.sLoad, brake = this.sBrake, noise = this.rnd() * 2 - 1;
     if (P.electric) { this.stepE(P, load, brake, noise); return; }
     // idle hunting: slow random speed wander, gone at high revs
     this.hunt += (noise * 9 - this.hunt) * this.kHunt;
     this.lope += (this.lopeTo - this.lope) * this.kLope;
     const idle = this.sRpm < 2600 ? 1 - this.sRpm / 2600 : 0;
-    const comp = sin1((this.phase * N) % 1); // compression strokes
+    const wave = 0.5 + 0.5 * sin1((this.phase * N) % 1), comp = wave * wave * (1.5 - 0.5 * wave); // compression strokes
     let rpm = this.sRpm * (1 + this.hunt * 200 / (this.sRpm + 400) + this.lope * P.lope * idle) * (1 - this.sag);
-    if (this.sStart > 0.01) rpm *= 1 - 0.22 * comp * this.sStart; // starter labours against compression
+    if (this.sStart > 0.01) { // the starter labours against every compression, the first ones from a standstill
+      if (this.starter > 0) this.crankT += 1 / sr;
+      rpm *= 1 - (0.5 * comp * this.sStart) * (this.ignition > 0.5 ? 0.3 : 1);
+      if (this.crankT < 0.22 && this.ignition < 0.5) rpm *= 0.45 + 2.5 * this.crankT;
+    } else this.crankT = 0;
     if (rpm < 60) rpm = 60;
     const n = rpm < P.max ? rpm / P.max : 1;
     const dph = rpm / 120 / sr;
@@ -130,24 +144,34 @@ export class EngineDSP {
     // hard limiter: the spark goes off and on and the crank sags each time
     if (this.limiter > 0.5) { this.limT += 17 / sr; if (this.limT >= 1) this.limT -= 1; } else this.limT = 0;
     const cut = this.limT > 0.5;
+    // quickshifter: fuel goes on through the cut and lights in the pipe when the spark comes back
+    if (this.ignition < 0.5) this.offT += 1 / sr;
+    else { if (this.offT > 0.015 && this.offT < 0.3 && this.load > 0.4) this.bark = P.pop > 1 ? 1 : 0.85; this.offT = 0; }
+    // pops come in clusters, not as rain on a roof
+    if ((this.clusterT -= 1 / sr) <= 0) { const q = this.rnd(); this.cluster = q < 0.42 ? 0.05 : q < 0.8 ? 0.8 : 2.2; this.clusterT = 0.025 + 0.11 * this.rnd(); }
     this.sag += ((cut ? 0.035 : 0) - this.sag) * this.kSag;
 
     // --- firing events (split across two samples so high revs stay in tune) ---
     this.phase += dph;
     this.imp = this.impNext; this.impNext = 0; this.inImp = 0;
     const tau = 0.0002 + P.tau / rpm;
-    if (this.phase >= P.fire[this.next] + (this.next === 0 ? 1 : 0)) {
+    if (this.phase >= P.fire[this.next] + this.late + (this.next === 0 ? 1 : 0)) {
       const c = this.next;
-      const late = Math.min(1, Math.max(0, (this.phase - P.fire[c] - (c === 0 ? 1 : 0)) / dph));
+      const late = Math.min(1, Math.max(0, (this.phase - P.fire[c] - this.late - (c === 0 ? 1 : 0)) / dph));
       if (c === 0) { this.phase -= 1; this.lopeTo = this.rnd() * 2 - 1; }
       this.cyl = c; this.next = c + 1 === N ? 0 : c + 1;
-      const lit = this.ignition > 0.5 && !cut;
+      const lit = this.ignition > 0.5 && !cut, rag = Math.min(1, idle * 1.8) * P.ragged * (1 - 0.7 * load);
       const jitter = 0.34 - 0.24 * n;
+      this.late = 0.016 * rag * this.rnd(); // the flame takes its time in a cold, slow cylinder
+      this.weak[c] += ((this.rnd() * 2 - 1) - this.weak[c]) * 0.22; // and each one keeps its own mood for a few turns
       // closed throttle: weak, uneven burn; engine braking leaves only pumping pulses
-      let a = lit ? (0.34 * (1 - 0.35 * brake) + 0.66 * load) * P.str[c] * (1 + (this.rnd() - 0.5) * jitter) : 0.1;
+      let a = lit ? (0.34 * (1 - 0.35 * brake) + 0.66 * load) * P.str[c] * (1 + (this.rnd() - 0.5) * jitter + 0.5 * rag * this.weak[c]) * (1 + 0.55 * rag) * (1 + this.rich) : 0.1 + 0.12 * this.sStart;
+      this.rich = 0;
       if (lit && load < 0.12 && this.rnd() < 0.07 + 0.2 * brake) a *= 0.4;
-      const popOdds = this.crackle * P.pop * (0.07 + 0.13 * n) + (cut ? 0.35 : 0);
-      if (popOdds > 0 && this.rnd() < popOdds) { const p = this.rnd(); this.pop = 0.35 + 1.15 * p * p; a += 0.95 * this.pop; }
+      if (lit && rag > 0.15 && this.rnd() < P.miss * rag) { a *= 0.22; this.rich = 0.3; } // a missed stroke, and the fat one after it
+      if (this.bark > 0.04) { if (lit) { a *= 1 + 0.75 * this.bark; this.pop = Math.max(this.pop, 1.1 * this.bark); this.thump = Math.max(this.thump, this.bark); this.bark *= 0.42; } }
+      const popOdds = this.crackle * P.pop * (0.05 + 0.1 * n) * this.cluster + (cut ? 0.35 : 0);
+      if (popOdds > 0 && this.rnd() < popOdds) { const p = this.rnd(), big = 0.35 + 1.25 * p * p * p; this.pop = Math.max(this.pop, big); this.thump = Math.max(this.thump, big * 0.8); a += 0.95 * big; }
       const area = a * tau * sr * 2.718;
       this.imp += area * late; this.impNext = area * (1 - late);
       this.inImp = area * P.str[c];
@@ -162,6 +186,8 @@ export class EngineDSP {
     this.n1 += (this.p2 - this.n1) * this.kTurb; // slower envelope for turbulence
     this.pop *= this.kPop;
     this.popLp += (noise * this.pop - this.popLp) * 0.3;
+    this.thump *= this.kThump;
+    const thud = this.thump > 0.002 ? this.thud.run(noise * this.thump) * 3.2 : 0;
     // steep front of the blow-down pulse: what turns a hum into a bark under load
     const front = (this.p2 - was) * tau * sr * (0.25 + 0.85 * load);
     const e = this.p2 + front + noise * this.n1 * (0.15 + 0.3 * load + 0.12 * brake) + this.popLp * 2.8;
@@ -181,8 +207,9 @@ export class EngineDSP {
     // --- airbox: hard-edged suction pulses into two Helmholtz modes; closed butterflies hiss ---
     const ki = 1 / (tau * 0.8 * sr + 1);
     this.i1 += (this.inImp - this.i1) * ki; this.i2 += (this.i1 - this.i2) * ki;
-    const suck = this.i2 * (1 + noise * 0.6);
-    const roar = (this.in1.run(suck) * (1.2 - 0.8 * n) + this.in2.run(suck) * (1.1 + 1.0 * n)) * load * (0.25 + 0.9 * n) * P.roar;
+    const suck = this.i2 * (1 + noise * 0.6), gulp = noise * this.gulp;
+    const roar = (this.in1.run(suck) * (1.2 - 0.8 * n) + this.in2.run(suck) * (1.1 + 1.0 * n)) * load * (0.25 + 0.9 * n) * P.roar
+      + this.in3.run(suck * load + gulp * 0.4) * this.hornG * (0.3 + 1.5 * n * n) + gulp * 0.05; // trumpets: they sing only near the top
 
     // --- supercharger or geared cam train, by its orders of the crank ---
     const crank = rpm / 60 / sr;
@@ -218,21 +245,25 @@ export class EngineDSP {
     this.g2 += crank * 21.37; if (this.g2 >= 1) this.g2 -= 1;
     this.valve *= this.kValve;
     this.rattle *= this.kRattle;
-    const mech = hiss * (this.valve * (0.034 + 0.012 * n) * P.valve + this.rattle * 0.11 * (1 - n * 0.7))
+    const mech = hiss * (this.valve * (0.034 + 0.012 * n + 0.022 * idle) * P.valve + this.rattle * 0.11 * (1 - n * 0.7))
       + (sin1(this.g1) * 0.022 + sin1(this.g2) * 0.012) * n * P.gear * (0.35 + 0.35 * load + 1.5 * brake) * (1 + 0.35 * sin1(this.shaft));
 
-    // --- starter motor ---
+    // --- starter motor: pinion on the ring gear, brushes, and the free run-down once the engine has caught ---
     let st = 0;
-    if (this.sStart > 0.002) {
-      const f = 385 * (1 - 0.24 * comp) * (0.6 + 0.4 * this.sStart) / sr;
+    if (this.sStart > 0.002 || this.stSpin > 0.02) {
+      const want = this.starter > 0 ? (1 - 0.34 * comp) * (this.crankT < 0.16 ? 0.5 + 3.1 * this.crankT : 1) : 0;
+      this.stSpin += (want - this.stSpin) * (this.starter > 0 ? this.kSpin * 2.2 : this.kFree);
+      const f = 640 * this.stSpin / sr, hold = this.sStart;
       this.st1 += f; if (this.st1 >= 1) this.st1 -= 1;
-      this.st2 += f * 5.37; if (this.st2 >= 1) this.st2 -= 1;
-      const w = this.st1 * 2 - 1;
-      st = this.sStart * (0.65 + 0.35 * comp) * (w * w * w * 0.2 + sin1(this.st2) * 0.09 + hiss * 0.05);
+      this.st2 += f * 3.27; if (this.st2 >= 1) this.st2 -= 1;
+      const w = this.st1 * 2 - 1, mesh = w * w * w, labour = 0.45 + 0.75 * comp;
+      this.brush += (noise - this.brush) * 0.5;
+      st = 0.7 * this.stSpin * ((hold * labour + 0.18) * (mesh * 0.3 + sin1(this.st2) * 0.1 * (1 + mesh)) + hold * (this.brush - this.hissLp) * (0.05 + 0.1 * comp))
+        + hold * comp * this.nPrev * 0.16; // air forced past the butterflies at each squeeze
     }
 
     // exhaust exits on the right, intake, blower and gears sit in front of the rider
-    const g = this.sLevel * this.gate * P.trim, trim = 1 - 0.25 * n * load, pop = this.popLp * 0.35;
+    const g = this.sLevel * this.gate * P.trim, trim = 1 - 0.25 * n * load, pop = this.popLp * 0.35 + thud * 0.5;
     const front2 = roar * 0.34 + mech + blower + st;
     this.L = g * ((this.lpL * trim + pop) * 0.4 + front2);
     this.R = g * ((this.lpR * trim + pop) * 0.46 + front2 * 0.94);

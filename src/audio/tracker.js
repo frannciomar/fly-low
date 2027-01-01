@@ -10,7 +10,7 @@ export function createTracker(ctx) {
   const slots = Array.from({ length: SLOTS }, () => ({ mesh: null, kind: 0, x: 0, y: 0, z: 0, vz: 0, vs: 0, age: 0, seen: false, horn: 0, asked: false, own: 0 }));
   let meshes = [], look = 0;
   const isCop = (k) => k === KIND.police || k === KIND.policeMoto;
-  const near = { pass: 0 }; // 0..1: something is going by right now
+  const near = { pass: 0, passed: [] }; // 0..1: something is going by right now; passed: who crossed the rider's shoulder in this frame
   const EMPTY = new Float32Array(2 + SLOTS * STRIDE);
 
   function take(mesh, kind, x, y, z, realDt, simDt) {
@@ -25,6 +25,7 @@ export function createTracker(ctx) {
     if (best) {
       const s = best, dz = z - s.z;
       if (realDt > 1e-4) { const v = dz / realDt, k = s.age < 2 ? 1 : 0.35; s.vz += (v - s.vz) * k; if (simDt > 1e-5) s.vs += (Math.max(-240, Math.min(240, dz / simDt)) - s.vs) * k; }
+      if (s.z < 0 && z >= 0 && s.age > 1 && kind !== KIND.heli && kind !== KIND.heliNews && near.passed.length < 3) near.passed.push({ x, speed: Math.abs(s.vs), big: kind === KIND.truck ? 1 : kind === KIND.van ? 0.5 : kind === KIND.moto || kind === KIND.policeMoto ? -0.5 : 0 });
       s.x = x; s.y = y; s.z = z; s.age++; s.seen = true;
       return;
     }
@@ -41,6 +42,7 @@ export function createTracker(ctx) {
       meshes = (scene?.children || []).filter((m) => /^traffic-/.test(m.name || '') && m.instanceMatrix && kindOf(m.name)).map((m) => ({ m, kind: kindOf(m.name) }));
     }
     for (const s of slots) s.seen = false;
+    near.passed.length = 0;
     const ex = rig?.position.x || 0, ey = (rig?.position.y || 0) - 1;
     let cops = 0;
     for (const e of meshes) {

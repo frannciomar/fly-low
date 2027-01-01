@@ -23,7 +23,7 @@ export const OPTIONS = {
   policia: ['auto', 'desligada', 'perseguicao'],
   painel: ['digital', 'classico'],
   tema: BIKE_IDS, // which bike
-  pintura: SKINS, // its paint, rider suit and mascot colours
+  pintura: SKINS, // its paint, rider suit and angel colours
 };
 const SCENE_KEY = 'flylow.scene.v1';
 const HOURS = { amanhecer: 6.1, dia: 12.5, entardecer: 17.9, noite: 23 };
@@ -55,7 +55,7 @@ export function createGame(canvas, events) {
     s: saved?.s ?? 0, x: 3, speed: 0, lean: 0, steer: 0, heading: 0, turn: 0,
     throttle: false, timeScale: 1, slowmo: 0, rpm: 0, gear: 1,
     lives: saved?.lives ?? MAX_LIVES,
-    power: { ready: false, active: false, kind: 'corte', bike: 'japao' },
+    power: { ready: false, active: false, kind: 'corte', bike: 'japao', charge: 1, charges: 6 }, // charge 0..1 of `charges` attacks; power/power.js spends and refills it
     odometer: saved?.odometer ?? 0, // metres in this journey
     best: saved?.best ?? 0,
     clock: 0, day: 1, fade: 1, invulnerable: 0, offroad: false, gameOver: false,
@@ -339,7 +339,7 @@ export function createGame(canvas, events) {
       state.lean += (0 - state.lean) * Math.min(1, dt * 4);
     }
 
-    // arcade power: only with the mascot earned, flat out
+    // arcade power: only with the guardian angel earned, flat out
     const id = state.options.tema, p = state.power;
     p.kind = BIKES[id].power; p.bike = id;
     p.ready = state.options.modo === 'arcade' && garage.mascotOpen(id);

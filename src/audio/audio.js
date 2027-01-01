@@ -13,7 +13,11 @@ import { SIREN } from './traffic-dsp.js';
 import { BIKES, BIKE_LIST } from './engine-dsp.js';
 import { MASCOT } from './sounds-power.js';
 
-const VMAX = 117, CRANK = 0.5; // seconds of starter motor before the engine catches
+const VMAX = 117;
+// Waking the engine, seconds after the first touch: [starter in, first explosion, engine catches]. The bike is free to
+// leave 1.1 s after the touch (core/game.js), so it must be alight before that; the flare and the settling go on after it.
+const WAKE = { cold: [0.26, 0.7, 0.84], primed: [0.03, 0.6, 0.74], volts: [0, 0.6, 0.6] };
+const WOODS = { serra: 1, brasil: 1, japan: 0.7, alps_snow: 0.6, fjord_norway: 0.45, himalaya: 0.3, coast_california: 0.3, coast_rio: 0.4, paris: 0.5, metro_ny: 0.6, egypt: 0.1 }; // trees and walls near the verge
 const WHEELBASE = 1.45;
 
 // How much of each ambience belongs to a biome; room = impulse response of the place, wet = its level.
@@ -40,7 +44,7 @@ const SIRENS = { 'França': SIREN.hilo, 'Suíça': SIREN.hilo, 'Noruega': SIREN.
 const SCORE = [['crashHit', 0, 1.3], ['crashMetal', 0.04, 0.8], ['visor', 0.06, 1.9], ['crashCar', 0.12, 0.95], ['crashGlass', 1.2, 1.3]];
 const SCORE_K = CRASH.black / 5.2;
 // needed on every ride, in this order; anything else is rendered when a place or the weather first calls for it
-const FIRST = ['windLow', 'windBody', 'asphalt', 'shift', 'click', 'crashHit', 'windHiss', 'visor', 'seam', 'pink', 'rumble', 'gravel', 'crashMetal', 'crashCar', 'crashGlass', 'crashRise', 'under', 'slowIn', 'heart', 'slowOut', 'scrub', 'irOpen'];
+const FIRST = ['keyOn', 'solenoid', 'pump', 'voltsOn', 'windLow', 'windBody', 'asphalt', 'shift', 'buffet', 'passA', 'post', 'passB', 'rail', 'click', 'crashHit', 'windHiss', 'visor', 'seam', 'pink', 'rumble', 'gravel', 'crashMetal', 'crashCar', 'crashGlass', 'crashRise', 'under', 'slowIn', 'heart', 'slowOut', 'scrub', 'irOpen'];
 
 // weapon of each mascot -> [launch, impact, volume of the impact]
 const WEAPON = { corte: ['goCorte', 'hitCorte', 1], grito: ['goGrito', 'hitGrito', 1], raio: ['goRaio', 'hitRaio', 1.25], garra: ['goGarra', 'hitGarra', 1.05], agua: ['goAgua', 'hitAgua', 1.1], missil: ['goMissil', 'hitMissil', 1.2] };
@@ -158,6 +162,7 @@ export function create(ctx) {
     const howl = m.gain(0, m.airBus), moan = m.gain(0, lean.node);
     const fHowl = m.filter('bandpass', 420, 7, howl), fMoan = m.filter('bandpass', 700, 11, moan), pinkIn = m.gain(1, fHowl); pinkIn.connect(fMoan);
     const fTyre = m.filter('peaking', 700, 0.7, m.road, 3), fWet = m.filter('lowpass', 14000, 0.5, m.road);
+    const walls = panner(m.road), verge = [-0.8, 0.8].map((v) => { const n = panner(m.road); if (n.pan) n.pan.value = v; return n.node; });
     const crash = m.gain(1, m.pre), dying = m.gain(0, crash); // the engine keeps sounding through the crash
     m.engineLp.connect(dying);
     g = {
@@ -167,6 +172,7 @@ export function create(ctx) {
       duckE: P(m.duckEngine.gain, 1, 0.035), duckA: P(m.duckAir.gain, 1, 0.035),
       sendE: P(m.sendEngine.gain, 0, 0.2), sendR: P(m.sendRoad.gain, 0, 0.2), sendT: P(m.sendTraffic.gain, 0, 0.2),
       panP: P(lean.pan, 0, 0.12),
+      verge, buffet: loop('buffet', lean.node, 0.07), rail: loop('rail', walls.node, 0.07), railP: P(walls.pan, 0, 0.1),
       windLow: loop('windLow', m.airBus), windBody: loop('windBody', fBody), windHiss: loop('windHiss', fHiss), pink: loop('pink', pinkIn, 0.3),
       bodyF: P(fBody.frequency, 420, 0.12), hissF: P(fHiss.frequency, 1500, 0.12), howl: P(howl.gain, 0, 0.3), howlF: P(fHowl.frequency, 420, 0.4), moan: P(moan.gain, 0, 0.35), moanF: P(fMoan.frequency, 700, 0.3),
       asphalt: loop('asphalt', fTyre), tyreF: P(fTyre.frequency, 700, 0.12), wetRoad: loop('wetRoad', fWet, 0.06), wetF: P(fWet.frequency, 14000, 0.1),
@@ -237,6 +243,42 @@ export function create(ctx) {
   }
 
   let clock = 0, tape = 1, lastProtest = -9;
+  // ---- waking up ----
+  let wakeT = -1, wake = WAKE.cold, primed = false, cueW = 0;
+  const mech = (name, vol, rate = 1, delay = 0) => shot(name, m?.engineVol, vol, rate, delay, true); // follows the engine volume
+  function prime() { // key on: panel, servo, and the pump filling the rail
+    primed = true;
+    if (BIKES[BIKE_LIST[bikeNow()]].electric) return; // the contactors only close on the button
+    mech('keyOn', 1.8); mech('pump', 0.44, 0.97 + Math.random() * 0.06, 0.12);
+  }
+  events.on('engineStart', () => {
+    const volts = BIKES[BIKE_LIST[bikeNow()]].electric;
+    wake = volts ? WAKE.volts : primed ? WAKE.primed : WAKE.cold; wakeT = 0; cueW = 0;
+  });
+  events.on('respawn', () => { wakeT = -1; primed = false; });
+
+  // ---- whoever goes by ----
+  let lastPass = -9, lastWhip = -9, kick = 0;
+  function goBy(x, speed, big, close) {
+    if (!g || dead || speed < 16 || clock - lastPass < 0.07) return;
+    lastPass = clock;
+    const s = clamp((speed - 12) / 105, 0, 1.2), gap = Math.max(0, Math.abs(x) - 1.4), vol = (close ? 4.6 : 2.8) * Math.pow(s, 1.25) * (1 + 0.35 * big) / (1 + gap * gap * 0.16);
+    if (vol < 0.05) return;
+    kick = Math.max(kick, Math.min(1, s * (1 + 0.4 * big) / (1 + gap * 0.5)));
+    const pan = panner(m.traffic), v = m.gain(vol, pan.node), b = buffer(Math.random() < 0.5 ? 'passA' : 'passB');
+    if (!b || ac.state !== 'running') { v.disconnect(); pan.node.disconnect(); return; }
+    const src = ac.createBufferSource(); src.buffer = b; src.playbackRate.value = (0.72 + 0.42 * s) * (1 - 0.16 * big) * (0.95 + Math.random() * 0.1) * (0.35 + 0.65 * tape);
+    if (pan.pan) { pan.pan.value = clamp(x / 2.2, -0.9, 0.9); pan.pan.setTargetAtTime(pan.pan.value * 0.45, ac.currentTime + 0.06, 0.2); }
+    src.connect(v); src.onended = () => { v.disconnect(); pan.node.disconnect(); }; src.start();
+  }
+  function whip(side, vol, rate) { // something fixed beside the road
+    const b = buffer('post');
+    if (!b || vol < 0.02) return;
+    const src = ac.createBufferSource(), v = m.gain(vol, g.verge[side > 0 ? 1 : 0]);
+    src.buffer = b; src.playbackRate.value = rate * (0.93 + Math.random() * 0.14); src.connect(v);
+    src.onended = () => v.disconnect(); src.start();
+  }
+  events.on('nearMiss', (e = {}) => goBy((+e.side || 1) * 1.5, Number.isFinite(e.speed) ? e.speed : 60, 0, true));
   events.on('nearMiss', () => { if (clock - lastProtest > 5 && Math.random() < 0.3) { lastProtest = clock; tracker.protest(); } });
   events.on('option', (e) => {
     if (e?.key !== 'tema' || !e.dir) return;
@@ -247,7 +289,7 @@ export function create(ctx) {
   events.on('slowmo', (on) => shot(on ? 'slowIn' : 'slowOut', m?.pre, on ? 1.1 : 0.8));
   events.on('crash', (e) => {
     if (!g) return;
-    dead = true; cue = 0; endRpm = Math.max(drive.rpm, lerp(P.idle, P.max, 0.32));
+    wakeT = -1; dead = true; cue = 0; endRpm = Math.max(drive.rpm, lerp(P.idle, P.max, 0.32));
     g.worldP.tc = 0.035; g.worldP.set(0); // everything else is gone behind the impact
     g.crashP.set(1);
     front = !/side|offroad/.test(e?.cause || '');
@@ -301,10 +343,17 @@ export function create(ctx) {
   // A sound at a place in the scene (the rider sits at rig.position, ahead is -z): direction, distance, then left behind.
   let lastKill = -9, lastDown = -9, lastCall = -9, songDue = 0, side = 1, verse = 0, loud = 0;
   const lastAt = {};
+  let split = null, lastSplit = -9, lastCharge = -9, lastEmpty = -9;
+  // energy of the guardian: { level 0..1, gained, empty }
+  events.on('charge', (e = {}) => {
+    const level = clamp(Number.isFinite(e.level) ? e.level : 0.5, 0, 1);
+    if (e.empty && !e.gained) { if (clock - lastEmpty > 1) { lastEmpty = clock; shot('chargeEmpty', m?.world, 2.3, 0.4 + 0.6 * tape, 0, true); } }
+    else if (e.gained && clock - lastCharge > 0.22) { lastCharge = clock; shot('charge', m?.world, 1.9, (0.86 + 0.42 * level) * (0.4 + 0.6 * tape), 0.09, true); } // after the slap of air; higher as it fills
+  });
   function shotAt(name, x, z, vol, duck) {
     if (!g || ac.state !== 'running' || dead) return;
     const since = clock - (lastAt[name] ?? -9), b = buffer(name);
-    if (!b || since < 0.06 || loud >= 5) return; // a row of cars going up is one event, not ten
+    if (!b || since < 0.06 || loud >= 8) return; // a row of cars going up is one event, not ten
     lastAt[name] = clock;
     const dx = (Number.isFinite(x) ? x : 0) - (ctx.rig?.position.x || 0), dz = Number.isFinite(z) ? z : -20, d = Math.hypot(dx, dz);
     const pan = panner(m.traffic), air = m.filter('lowpass', clamp(17000 / (1 + d / 45), 1400, 17000), 0.5, pan.node);
@@ -338,6 +387,9 @@ export function create(ctx) {
     const w = WEAPON[e.kind];
     if (e.police && clock - lastDown > 0.2) { lastKill = clock; tracker.wrecked('', Math.abs(e.z || 0)); }
     if (w) shotAt(w[1], e.x, e.z, 5.5 * w[2], e.kind === 'raio' ? 0.9 : 0.7); else shotAt('wreckCar', e.x, e.z, 4, 0.4);
+    shotAt('impact', e.x, e.z, 4.6, 0);
+    const v = ctx.state.speed || 0, ahead = -(Number.isFinite(e.z) ? e.z : 0); // then the pieces go by, one at each ear
+    if (ahead > 4 && ahead < 160 && v > 25 && !dead && clock - lastSplit > 0.35) { lastSplit = clock; split = { in: ahead / v - 0.1, near: 1 / (1 + Math.abs((+e.x || 0) - (ctx.rig?.position.x || 0)) / 4) }; }
   });
   events.on('powerOn', () => { shot('powerOn', m?.world, 2.2, tape, 0, true); songDue = 0.35; }); // unless the mascot module calls first
   events.on('powerOff', () => { shot('powerOff', m?.world, 1.3, tape); songDue = 0; });
@@ -351,6 +403,33 @@ export function create(ctx) {
   let dead = false, cue = 0, force = 1, endRpm = 9000, slowT = 0, mixT = 0, slope = 0, gear = 1, wasThrottle = false, cutT = 0, blipT = 0, crackle = 0, launch = 0, settle = 0, prevRpm = 0, gust = 0, gustTo = 0, gustT = 0;
   let squall = 0, squallTo = 0, squallT = 0, splash = 0, stageStorm = 0, room = 'irOpen', roof = 0, roofTo = 0, hit = 0, bridge = false, seamAt = 90, prevV = 0, accel = 0, siren = SIREN.wail;
 
+  let fixed = [], rails = [0, 0], woods = 0, woodAt = 40;
+  const sidesOf = { both: [-1, 1], left: [-1], right: [1] };
+  function readVerge(id, s) { // what world/chunk.js plants beside the road, at the same metres
+    fixed = []; rails = [0, 0]; woods = WOODS[id] || 0;
+    if (!places?.makeRow) return;
+    try {
+      const row = places.makeRow(s), far = row.t > 0.5, B = far ? row.b : row.a, z = (far ? row.zb : row.za) || {}, city = 'city' in z ? z.city > 0.5 : !!B.lamps, deck = z.br > 0, vr = z.vr;
+      if (row.tn && row.tp > 0) return;
+      const add = (every, at, sides, vol, rate) => fixed.push({ every, at, sides: sidesOf[sides], vol, rate, n: null });
+      if (B.poles && !deck && !(z.city > 0.5)) add(48, 0, (B.poles === 1 ? (vr === undefined || vr <= 0.5) : B.poles > 0) ? 'right' : 'left', 1, 0.95);
+      if (B.stakes) add(16, 0, 'both', 0.24, 1.5); else if (B.post && !deck && !(z.city > 0.5)) add(B.post, 0, 'both', 0.34, 1.4);
+      if (B.lamps && city) add(32, 16, B.lamps === 2 ? 'both' : 'left', 0.85, 1);
+      for (const i of [0, 1]) { const side = i ? 1 : -1, v = vr === undefined ? 0 : i ? vr : 1 - vr; rails[i] = B.rail?.(row, v, side) ? 1 : deck ? 0.8 : city ? 0.45 : 0; }
+    } catch { fixed = []; rails = [0, 0]; }
+  }
+  function verge(st, v, k, ts, slow) {
+    if (v < 14 || st.phase !== 'riding') { for (const f of fixed) f.n = null; return; }
+    const half = ctx.road.halfWidth(st.s), loud = 2.6 * Math.pow(k, 1.6) * (1 - 0.5 * slow), close = (side) => 1 / (1 + Math.max(0, half - side * st.x) / 7);
+    for (const f of fixed) {
+      const rate = f.rate * (0.72 + 0.5 * k) * (0.4 + 0.6 * tape), n = Math.floor((st.s + v * ts * 0.07 / rate - f.at) / f.every); // the slap peaks as it passes the shoulder
+      if (f.n !== null && n > f.n && clock - lastWhip > 0.045) { lastWhip = clock; for (const side of f.sides) whip(side, loud * f.vol * close(side), rate); }
+      f.n = n;
+    }
+    if (woods && roof < 0.3 && (woodAt -= v * ts * lastDt) <= 0) { woodAt = (18 + 90 * Math.random()) / woods; const side = Math.random() < 0.5 ? -1 : 1; whip(side, loud * (0.25 + 0.5 * Math.random()) * close(side), (0.55 + 0.25 * Math.random()) * (0.75 + 0.4 * k) * (0.4 + 0.6 * tape)); }
+  }
+  let lastDt = 0;
+
   function refreshMix(s) {
     const r = ctx.route.at(s), a = BIOMES[r.stage.biome] || NONE, b = BIOMES[r.next.biome] || NONE, id = r.stage.biome;
     for (let i = 0; i < KEYS.length; i++) mix[KEYS[i]] = lerp(a[KEYS[i]], b[KEYS[i]], r.blend);
@@ -363,6 +442,7 @@ export function create(ctx) {
       }
       const br = places.bridgeAt?.(id, s); bridge = !!br && Math.abs(s - br.c) < br.len / 2;
     }
+    const keep = fixed; readVerge(id, s + 12); for (const f of fixed) f.n = keep.find((o) => o.every === f.every && o.at === f.at && o.sides === f.sides)?.n ?? null;
     slope = clamp((ctx.road.y(s + 6) - ctx.road.y(s - 6)) / 12, -0.2, 0.2);
     stageStorm = lerp(r.stage.weather?.storm || 0, r.next.weather?.storm || 0, r.blend);
     siren = SIRENS[r.stage.country] || SIREN.wail;
@@ -370,7 +450,7 @@ export function create(ctx) {
     const pw = ctx.power || ctx.state.power;
     if (pw && ctx.state.options?.modo !== 'normal' && ctx.state.phase === 'riding') { // everything this bike's mascot can say or do
       const w = WEAPON[pw.kind], b = MASCOT[pw.bike];
-      for (const n of [w?.[0], w?.[1], b && b + 0, b && b + 1, 'powerOn', 'powerOff', b === 'tubarao' ? 'swim' : 'wings']) if (n) buffer(n);
+      for (const n of [w?.[0], w?.[1], b && b + 0, b && b + 1, 'powerOn', 'powerOff', 'impact', 'splitPass', 'charge', 'chargeEmpty', b === 'tubarao' ? 'swim' : 'wings']) if (n) buffer(n);
     }
     if ((ctx.weather.storm ?? stageStorm) > 0.05) for (const n of ['thunderA', 'crack', 'thunderNear', 'thunderB']) buffer(n); // ready before the first bolt
   }
@@ -433,29 +513,50 @@ export function create(ctx) {
     // -- engine: another bike, another machine --
     drive.bike = bikeNow(); P = BIKES[BIKE_LIST[drive.bike]];
     const volts = !!P.electric; // one speed: pitch follows the road, nothing to shift
-    const on = riding || (starting && st.phaseT > CRANK);
+    if (st.phase === 'idle' && !primed && !dead && st.phaseT > 0.7) prime(); // parked with the panel lit: the key is on
+    let boot = 0, flare = 0;
+    if (wakeT >= 0) { // the order of things when an engine wakes up
+      const was = wakeT; wakeT += realDt;
+      const due = (t) => (was === 0 ? t <= wakeT : t > was && t <= wakeT), [crank, , fire] = wake;
+      if (volts) { if (was === 0) mech('voltsOn', 4); }
+      else {
+        if (was === 0 && !primed) { mech('keyOn', 1.8); mech('pump', 0.44, 1, 0.1); }
+        if (due(crank)) mech('solenoid', 1.9, 0.96 + Math.random() * 0.08);
+        const c = wakeT - fire, peak = P.idle + 0.34 * (P.max - P.idle);
+        if (c >= 0) { // it catches, flares on the rich mixture, falls a little too far and finds its idle
+          const u = Math.min(1, c / 0.28);
+          boot = c < 0.28 ? lerp(420, peak, u * (2 - u)) : P.idle * (1 + 0.3 * Math.exp(-(c - 0.28) / 1.9) - 0.17 * Math.exp(-(((c - 1.35) / 0.17) ** 2))) + (peak - 1.3 * P.idle) * Math.exp(-(c - 0.28) * 4);
+          if (c < 0.22) flare = 1; else if (was - fire < 0.22) crackle = 0.55;
+        }
+      }
+      if (wakeT > 8 || st.phase === 'idle' && wakeT > 0.5) wakeT = -1;
+      primed = true;
+    }
+    const on = riding || (starting && wakeT >= wake[2]), cough = starting && !volts && wakeT >= wake[1] && wakeT < wake[1] + 0.055; // one cylinder lights, and not yet the others
     const th = st.throttle && on;
     if (volts) { gear = st.gear; cutT = blipT = 0; }
     if (gear !== st.gear) {
-      if (riding && st.gear > gear) { if (cutT <= -0.25) { cutT = 0.07; if (st.throttle) crackle = Math.max(crackle, 0.75); shot('shift', m.world, 0.45, tape); } }
-      else if (riding && st.gear < gear && !(th && accel > 0)) { blipT = 0.13; shot('shift', m.world, 0.3, 0.92 * tape); }
+      if (riding && st.gear > gear) { if (cutT <= -0.25) { cutT = 0.07; if (st.throttle) crackle = Math.max(crackle, 0.75); mech('shift', 0.5, tape); } }
+      else if (riding && st.gear < gear && !(th && accel > 0)) { blipT = 0.13; crackle = Math.max(crackle, 0.7); mech('shift', 0.34, 0.92 * tape); }
       gear = st.gear;
     }
     cutT -= mechDt; blipT -= mechDt;
     if (wasThrottle && !th && st.rpm > 0.4) crackle = 1;
     if (th && cutT < 0) crackle *= Math.exp(-realDt * 12); else crackle *= Math.exp(-mechDt * 1.5);
+    if (riding && !th && accel < -1.2 && st.rpm > 0.34) crackle = Math.max(crackle, 0.3 * clamp((st.rpm - 0.3) * 2.6, 0, 1)); // the overrun never goes quite silent
     if (st.rpm < 0.3) crackle *= 0.9;
     wasThrottle = th;
     // the clutch slips off the line, so the launch screams before the bike catches up with its revs
     launch += ((th && riding && st.gear === 1 ? 0.46 : 0) - launch) * Math.min(1, realDt * (th ? 9 : 5));
-    const r = volts ? (riding ? Math.max(0.18 + 0.8 * clamp(v / VMAX, 0, 1) + launch * 0.12, v < 1 ? st.rpm : 0) : st.rpm * 0.5) : Math.max(st.rpm, launch);
+    const r = volts ? (riding ? Math.max(0.18 + 0.8 * clamp(v / VMAX, 0, 1) + launch * 0.12, v < 1 ? st.rpm : 0) : st.rpm * 0.5) : starting ? 0.18 : Math.max(st.rpm, launch); // while it wakes up, `boot` has the last word
     settle = clamp(settle + (Math.abs(r - prevRpm) < 0.0025 ? realDt / 14 : -realDt / 1.2), 0, 1);
     prevRpm = r;
-    drive.rpm = starting && !on ? 260 : on ? P.idle + clamp((r - 0.18) / 0.8, 0, 1) * (P.max - P.idle) * (1 + gust * 0.004) : 260; // headwind keeps the note alive
-    drive.load = th ? clamp(0.88 + slope * 1.2 - settle * 0.16, 0.5, 1) : blipT > 0 ? 0.55 : starting && on && st.phaseT < 0.85 ? 0.6 : 0;
-    drive.ignition = on && cutT <= 0 ? 1 : 0;
+    drive.rpm = starting && !on ? (cough ? 420 : 265) : on ? P.idle + clamp((r - 0.18) / 0.8, 0, 1) * (P.max - P.idle) * (1 + gust * 0.004) * (blipT > 0 ? 1.05 : 1) : 260; // headwind keeps the note alive
+    if (on && boot > drive.rpm) drive.rpm = boot;
+    drive.load = th && riding ? clamp(0.88 + slope * 1.2 - settle * 0.16, 0.5, 1) : blipT > 0 ? 0.6 : flare ? 0.72 : 0;
+    drive.ignition = (on && cutT <= 0) || cough ? 1 : 0;
     drive.crackle = crackle < 0.02 ? 0 : crackle;
-    drive.starter = starting && !on ? 1 : 0;
+    drive.starter = !volts && starting && wakeT >= wake[0] && wakeT < wake[2] + 0.09 ? 1 : 0;
     drive.limiter = !volts && th && st.gear < 6 && r > 0.955 ? 1 : 0;
     drive.brake = riding && !th && blipT <= 0 ? clamp((-accel - 1.5) / 8, 0, 1) * clamp((r - 0.2) * 4, 0, 1) : 0;
     drive.tape = lerp(1, 0.3, slow); // a deep, slow purr
@@ -464,10 +565,11 @@ export function create(ctx) {
       preview = on || starting || dead ? 0 : preview - realDt;
       const t = PREVIEW - preview, u = t < 0.42 ? Math.sin(t / 0.42 * 1.57) : Math.exp(-(t - 0.42) * 3.2);
       if (preview > 0) { drive.rpm = lerp(P.idle, P.max, 0.62 * u); drive.load = t < 0.4 ? 0.85 : 0; drive.ignition = 1; drive.starter = 0; drive.crackle = t > 0.42 ? Math.exp(-(t - 0.42) * 2) : 0; drive.level = preview > 0.25 ? 1 : 0; drive.brake = 0; }
+      primed = true;
     }
     if (dead) crashFrame(st.phaseT / SCORE_K);
     if (engine) engine.set(drive);
-    g.engineP.set(1.05 * (1 + 0.45 * k2) * (1 - 0.1 * settle) * (1 - 0.2 * slow - 0.42 * rest) * (1 + 0.9 * clamp(1 - r * 3, 0, 1))); // rests the ear on long flat-out stretches, lifts the idle
+    g.engineP.set(1.05 * (1 + 0.55 * k2) * (1 + (riding && !th && !volts ? 0.6 * k : 0)) * (1 - 0.1 * settle) * (1 - 0.2 * slow - 0.42 * rest) * (1 + 1.2 * clamp(1 - r * 3, 0, 1))); // leads the wind even on a closed throttle, rests the ear on long flat-out stretches, lifts the idle
     g.engineLpP.set(lerp(15000, 9500, k) * (1 - 0.35 * mix.hush));
 
     // -- wind: helmet buffeting (fast) riding on storm squalls (slow) --
@@ -482,8 +584,11 @@ export function create(ctx) {
     const buffet = 1 + gust * (0.1 + 0.12 * k + 0.12 * blow), duck = (1 - 0.45 * slow - 0.25 * rest) * (1 - 0.55 * k2), // flat out the wind gives way to the engine
       calm = (0.05 + 0.1 * mix.howl) * outside;
     g.windLow.set((calm + 1.05 * Math.pow(k, 1.7) * (1 + 0.2 * tuck + 0.25 * roof) + 0.75 * blow + 0.9 * hit) * buffet * duck, realDt); g.windLow.rate((0.8 + 0.5 * k) * tape);
-    g.windBody.set((0.02 + 1.35 * k2 * (1 - 0.18 * tuck + 0.2 * twist) + 0.7 * blow + 0.1 * storm) * buffet * duck, realDt); g.windBody.rate((0.78 + 0.5 * k + 0.1 * blow) * tape);
+    g.windBody.set((0.02 + 1.2 * k2 * (1 - 0.18 * tuck + 0.2 * twist) + 0.7 * blow + 0.1 * storm) * buffet * duck, realDt); g.windBody.rate((0.78 + 0.5 * k + 0.1 * blow) * tape);
     g.windHiss.set((0.42 * k2 * k * (1 - 0.35 * tuck + 0.35 * twist) + 0.05 * blow) * (1 - 0.3 * gust) * duck, realDt); g.windHiss.rate((0.85 + 0.25 * k) * tape);
+    // the head is hit, not hissed at: blows of the wake come faster and harder with speed, and whoever goes by adds one
+    kick *= Math.exp(-simDt * 5);
+    g.buffet.set((1.1 * Math.pow(k, 1.9) * (1 - 0.3 * tuck + 0.45 * twist) * (1 - 0.34 * k2) + 1.1 * kick * k + 0.7 * blow) * (1 + 0.5 * gust) * (1 - 0.5 * slow) * outside, realDt); g.buffet.rate((0.7 + 0.75 * k) * tape);
     g.bodyF.set(280 + 620 * k + 60 * gust + 200 * blow); g.hissF.set(2600 - 1200 * k);
     g.panP.set(clamp(st.lean * 0.45 + gust * (0.08 * k + 0.25 * storm), -0.6, 0.6));
     // open-country howl when slow, helmet whistle when fast, wires and signs singing in the squall
@@ -497,6 +602,10 @@ export function create(ctx) {
     g.asphalt.set(Math.pow(roll, 1.2) * (0.95 - 0.55 * mix.hush) * (1 - 0.75 * loose) * (1 - 0.4 * wet), realDt); g.asphalt.rate(clamp(Math.pow(v / 50, 0.45), 0.4, 1.35) * tape); g.tyreF.set(500 + 700 * k);
     g.gravel.set(loose * Math.min(1, v / 14) * (1 + 0.4 * gust) * (1 - 0.5 * mix.hush) * 1.1, realDt); g.gravel.rate(clamp(0.55 + v / 45, 0.55, 1.6) * tape);
     g.rumble.set(strip * Math.min(1, v / 9) * 0.95, realDt); g.rumble.rate(clamp(v / 35, 0.2, 2.6) * tape);
+    // guard rails and walls: the nearer, the more of our own noise they throw back, in slices
+    const halfW = ctx.road.halfWidth(st.s), wl = Math.max(rails[0], roof) / (1 + Math.max(0, halfW + st.x) * 0.42), wr = Math.max(rails[1], roof) / (1 + Math.max(0, halfW - st.x) * 0.42), wm = Math.max(wl, wr);
+    g.rail.set(riding && wm > 0.02 ? 1.4 * Math.pow(k, 1.7) * wm * (1 - 0.4 * slow) : 0, realDt); g.rail.rate(clamp(v / 120, 0.3, 1.2) * tape); g.railP.set(clamp((wr - wl) / (wm + 0.05), -0.85, 0.85));
+    lastDt = realDt; verge(st, v, k, realDt > 1e-4 ? simDt / realDt : 1, slow);
     const grip = riding ? clamp((Math.abs(st.turn || 0) / 28 - 0.72) / 0.28, 0, 1) : 0;
     g.scrub.set(grip * grip * 0.5 * (1 - 0.8 * wet) * (1 - loose) * clamp(v / 25 - 0.4, 0, 1) * (1 - 0.6 * mix.hush), realDt); g.scrub.rate((0.85 + 0.3 * grip) * tape);
     // water: hiss of the tread, spray under the bike, and now and then a puddle
@@ -541,12 +650,14 @@ export function create(ctx) {
 
     // -- other vehicles, police, helicopters --
     if (cars) { const msg = tracker.update(simDt, realDt, siren); msg[0] = tape; msg[1] = dead || st.phase === 'crash' ? 0 : 2 * chase; cars.set(msg); }
+    if (cars && !dead) for (const q of tracker.near.passed) goBy(q.x, q.speed, q.big, Math.abs(q.x) < 2.1);
+    if (split && (split.in -= simDt) <= 0) { shot('splitPass', m.traffic, 4.5 * split.near * clamp(v / 90, 0.3, 1.1), (0.85 + 0.25 * k) * (0.35 + 0.65 * tape), 0, true); split = null; }
     const by = tracker.near.pass;
     g.duckE.set(1 - 0.25 * by); g.duckA.set(1 - 0.55 * by); // room for whoever goes past
 
     // -- mascot: four wing beats a second beside the shoulder, clearer once it goes to work --
-    const pw = ctx.power || st.power, flying = pw && pw.ready && riding ? 1 : 0;
-    const stroke = flying * (pw?.active ? 1.3 : 0.55), swims = MASCOT[pw?.bike] === 'tubarao';
+    const pw = ctx.power || st.power, flying = pw?.active && riding ? 1 : 0; // it is only there while the power is on
+    const stroke = flying * 1.3, swims = MASCOT[pw?.bike] === 'tubarao';
     g.swim.set(swims ? stroke * 1.2 : 0, realDt); g.swim.rate((pw?.active ? 1.3 : 1) * (0.45 + 0.55 * tape));
     g.wings.set(swims ? 0 : stroke, realDt); g.wings.rate((pw?.active ? 1.35 : 1.05) * (0.45 + 0.55 * tape)); g.wingP.set(side * 0.55);
     if (songDue > 0 && (songDue -= realDt) <= 0) sing({ bike: pw?.bike });
@@ -560,7 +671,7 @@ export function create(ctx) {
     g.muffleP.set(19000 * Math.pow((700 + 2000 * rest) / 19000, slow));
     if (!dead) { g.heart.p.tc = 0.12; g.heart.set(slow * slow * 0.9 * (1 - 0.86 * rest), realDt); g.heart.rate(1); }
     if (dead && st.phase !== 'crash') { dead = false; g.dyingP.set(0); g.crashP.set(1); }
-    g.worldP.tc = dead ? 0.035 : 0.45;
+    g.worldP.tc = dead ? 0.035 : wakeT >= 0 || primed ? 0.05 : 0.45;
     g.worldP.set(dead || st.phase === 'crash' ? 0 : 0.32 * (1 - 0.3 * slow));
   }
 

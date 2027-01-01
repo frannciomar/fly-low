@@ -200,6 +200,7 @@ export function create(ctx) {
   let first = true;
   function uniforms(s, dt, realDt) {
     const w = ctx.weather, storm = w.storm || 0;
+    U.uRush.value = smooth(38, 108, state.speed) * (1 - 0.8 * (state.slowmo || 0));
     U.uTime.value = (U.uTime.value + dt) % 3600; U.uNight.value = ctx.night || 0; U.uWet.value = w.wetness || 0; U.uRain.value = w.rain || 0; U.uS.value = mod(s, 7680);
     U.uWind.value += (0.30 + 0.35 * (w.rain || 0) + 1.0 * storm + 0.25 * (w.snow || 0) - U.uWind.value) * Math.min(1, dt * 0.7);
     const q = route.at(s), a = BIOMES[q.stage.biome], b = BIOMES[q.next.biome];

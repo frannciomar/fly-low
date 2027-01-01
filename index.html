@@ -5,7 +5,9 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no, viewport-fit=cover">
 <meta name="apple-mobile-web-app-capable" content="yes">
 <meta name="theme-color" content="#000000">
-<title>FLYLOW RISING · Um game de Franciomar Silva</title>
+<meta name="apple-mobile-web-app-title" content="FLYLOW">
+<meta name="description" content="FLYLOW: MAKE YOUR PEACE. Um game de Franciomar Silva.">
+<title>FLYLOW: MAKE YOUR PEACE · Um game de Franciomar Silva</title>
 <style>
   html, body { margin: 0; height: 100%; background: #000; overflow: hidden; touch-action: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
   #view { position: fixed; inset: 0; width: 100%; height: 100%; display: block; }
@@ -13,7 +15,7 @@
   #title::before { filter: drop-shadow(0 2px 14px rgba(0,0,0,.7)); }
   /* the logo sits at the very same spot on the loading screen and over the first scene */
   :root { --logo-w: min(84vw, 460px, 80vh); --logo-top: 17vh; }
-  #title::before, #loading::before { content: ''; position: absolute; left: 50%; top: var(--logo-top); transform: translateX(-50%); width: var(--logo-w); aspect-ratio: 2560 / 628; background: url(src/img/flylow-rising.svg) center / contain no-repeat; }
+  #title::before, #loading::before { content: ''; position: absolute; left: 50%; top: var(--logo-top); transform: translateX(-50%); width: var(--logo-w); aspect-ratio: 2560 / 628; background: url(src/img/flylow-logo.svg) center / contain no-repeat; }
   #curtain { background: #000; }
   #title { display: flex; flex-direction: column; align-items: center; opacity: 0; padding: calc(var(--logo-top) + var(--logo-w) * .245 + 3vh) 24px 0; --credit: 0; color: rgba(255,255,255,var(--credit)); text-shadow: 0 1px 12px rgba(0,0,0,calc(.85 * var(--credit))); background: radial-gradient(70% 24% at 50% 27%, rgba(0,0,0,.4), transparent 100%); font: 200 clamp(13px, 3.6vw, 20px) -apple-system, "Helvetica Neue", sans-serif; letter-spacing: .34em; text-indent: .34em; text-transform: uppercase; text-align: center; white-space: pre-line; line-height: 2.2; }
   /* loading: black and white; the progress bar is the road. Only transforms and opacity, so it keeps moving while the game builds */
@@ -66,7 +68,7 @@
     </g></g>
   </svg>
   <p>LOADING</p>
-  <p class="build">BUILD 10.3</p>
+  <p class="build">BUILD 11</p>
 </div>
 <script type="module" src="./src/main.js"></script>
 </body>

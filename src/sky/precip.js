@@ -20,7 +20,7 @@ const COUNT = {
 };
 
 // headlight cone and oncoming headlamps scattered by water
-const LIT = /* glsl */`
+export const LIT = /* glsl */`
 uniform vec3 uAmb, uLamp, uFwd;
 uniform vec4 uVL[4];
 vec3 waterLight(vec3 rel) {
@@ -70,13 +70,13 @@ void main() {
 }`;
 // Falling water and snow are drawn on the finished picture (the blur of the road would smear them), so
 // they look up for themselves what stands in front of them.
-const HIDE = /* glsl */`
+export const HIDE = /* glsl */`
 uniform sampler2D tDepth; uniform vec2 uRes, uNF; varying float vZ;
 float clearOf() {
   float d = textureLod(tDepth, gl_FragCoord.xy / uRes, 0.0).x;
   return clamp((uNF.x * uNF.y / (uNF.y - d * (uNF.y - uNF.x)) - vZ) * 2.0, 0.0, 1.0);
 }`;
-const OUT = /* glsl */`
+export const OUT = /* glsl */`
   #include <tonemapping_fragment>
   #include <colorspace_fragment>`;
 const DROP_FRAG = /* glsl */`${HIDE}
@@ -295,6 +295,8 @@ export function createPrecip(scene, noise) {
 
   return {
     beads,
+    // for other things in the air (rush.js): the scene drawn on the finished picture and its uniforms
+    air3d: { shared, sees, quad, add(m) { air.add(m); inAir.push(m); all.push(m); } },
     // light: { ambient, lamp, wind, dark }
     update(ctx, dt, light, level) {
       const p = ctx.rig.position, w = ctx.weather, st = ctx.state, k = st.speed;

@@ -1,4 +1,4 @@
-# FLYLOW RISING
+# FLYLOW: MAKE YOUR PEACE
 
 Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma volta ao mundo de 2.000 km.
 
@@ -11,7 +11,9 @@ Um game de **Franciomar Silva**. Moto em primeira pessoa, estrada aberta, uma vo
 
 ## Modo Arcade (padrão; o modo Normal fica no menu)
 
-A 400 km/h o mascote da moto, um pássaro biônico, abre caminho destruindo veículos e polícia, à frente e de lado. O mascote é liberado com 10 km na moto.
+A 400 km/h o Anjo da Guarda da moto (cinco aves biônicas e um tubarão) abre caminho destruindo veículos e polícia. O anjo é liberado com 10 km na moto.
+
+**Energia do anjo:** a carga cheia vale 6 ataques, e salvar o piloto de um toque também gasta um. Passar raspando nos veículos recarrega (cerca de 1,5 ataque; quanto mais perto, mais). Sem energia, o anjo continua ao lado mas não ataca: aí a batida é para valer. A carga aparece no painel e volta cheia depois de uma queda.
 
 Seis superesportivas, cada uma com três pinturas: Kaze (grou, lâmina), Arara (arara, grito supersônico), Fulmine, elétrica (falcão, raio), Liberty (águia, garra magnética), Fjord (tubarão, jato de água) e Buran (coruja, mísseis). Os objetivos para liberar motos e pinturas ficam na aba Garagem do painel. A polícia tem nível de 1 a 5 estrelas e monta barricadas.
 

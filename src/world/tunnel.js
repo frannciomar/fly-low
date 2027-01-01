@@ -52,6 +52,10 @@ export function tunnel(t, M, detail) {
     if (!big(s)) for (const d of [1, -1]) { g.col('#3a3c3e'); bar(s - 0.2, s + 3.2, d * W(s) * 0.42, 8.12, 0.7, 0.16); g.col(o.lamp, 20); bar(s, s + 3, d * W(s) * 0.42, 8.01, 0.5, 0.08); }
     else { g.col('#4aa0ff', 20); for (const d of [1, -1]) bar(s, s + 8, d * (W(s) + 1.5), 0.25, 0.25, 0.12); }
   }
+  for (let s = a + 15; s < b - 8; s += 24) if (!big(s) && !bay(s) && !bay(s + 1)) { // a hoop of light between the lamps: rings rushing at the rider
+    const R0 = ring(s).slice(2, -2), R1 = ring(s + 0.5).slice(2, -2), inn = (p) => [p[0] - Math.sign(p[0]) * 0.07, p[1] - (p[1] > WALL + 0.1 ? 0.07 : 0)]; g.at().col(o.lamp, 20, 0.9);
+    for (let i = 0; i < R0.length - 1; i++) g.quad(P(s, ...inn(R0[i + 1])), P(s + 0.5, ...inn(R1[i + 1])), P(s + 0.5, ...inn(R1[i])), P(s, ...inn(R0[i])));
+  }
   for (let s = a + 6; s < b - 8; s += 12) { // cable trays, joints, reflectors
     if (!o.raw) for (const d of [1, -1]) { if (d > 0 && bay(s) + bay(s + 12) > 0) continue; const w = W(s); g.col('#4c4a45', IN, 0.7); bar(s, s + 12, d * (w - 0.12), 4.15, 0.22, 0.10); g.col('#38505e', IN, 0.8); bar(s, s + 12, d * (w - 0.03), WALL - 0.1, 0.05, 0.12); bar(s, s + 12, d * (w - 0.03), 0.95, 0.05, 0.08); }
     for (const d of [1, -1]) if (!(d > 0 && bay(s))) { g.col(d > 0 ? '#ffd27a' : '#ff5a3c', 20, 0.8).at(...P(s, d * (W(s) + 4 * big(s) - 0.06), 0.7)).box(0.06, 0.12, 0.22, false); }

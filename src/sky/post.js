@@ -108,6 +108,7 @@ varying vec2 vUv;
 uniform sampler2D tSrc, tDepth, tBloom, tRays, tGhost, tHalf, tAO, tEye;
 uniform vec2 uTexel, uVP;
 uniform int uTaps;
+uniform vec3 uAngel; // where the mascot is on the picture: centre, radius in picture heights (0 = not there)
 uniform float uFxaa, uWarp, uHeat, uTanY, uAO, uKey;
 uniform float uAspect, uNear, uFar, uTravel, uEdge, uSlow, uImpact, uGhostMix, uBloom, uRays, uTime, uDark;
 uniform vec3 uRayCol;
@@ -137,6 +138,10 @@ vec3 crisp(vec2 uv) {
 
 float viewZ(vec2 uv) { return uNear * uFar / (uFar - texture2D(tDepth, uv).x * (uFar - uNear)); }
 
+// The mascot flies with the rider, so it must not smear. Its pixels carry a depth nothing else has (power/rig.js,
+// 'mascot-depth': just short of the far plane; the sky itself stays at 1).
+bool angel(vec2 uv) { float e = 1.0 - texture2D(tDepth, uv).x; return e > 1.5e-7 && e < 1.0e-6; }
+
 float vnoise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   #define VH(c) fract(sin(dot(mod(c, 289.0), vec2(12.9898, 78.233))) * 43758.5453)
@@ -150,7 +155,7 @@ float shade(vec2 uv) {
 
 void main() {
   vec2 v = vUv - uVP;
-  float r = length(v * vec2(uAspect, 1.0));
+  float r = length(v * vec2(max(uAspect, 0.95), 1.0)); // in portrait the sides of the picture count as its edges too
   // at the top end the picture itself stretches away from the vanishing point
   vec2 uv = vUv - v * uWarp * smoothstep(0.12, 1.0, r);
   // Hot asphalt. Only what is far away and close to the horizon trembles: small, irregular, flattened cells of
@@ -184,14 +189,20 @@ void main() {
   // Exact smear of a static world when the camera advances uTravel metres, plus a lens-like
   // smear towards the edges.
   float amt = uTravel / (z + uTravel) * smoothstep(0.02, 0.22, r);
-  amt += uEdge * smoothstep(0.24, 0.95, r) * mix(0.08, 1.0, solid); // the sky is too far away to smear
-  amt = min(amt, 0.34);
+  amt += uEdge * smoothstep(0.24, 0.95, r) * mix(0.14, 1.0, solid); // the sky is too far away to smear much
+  amt = min(amt, 0.40);
   vec2 stepv = v * amt;
   float px = length(stepv / uTexel);
 
   vec3 col; float ao = 1.0;
   float n = fract(52.9829189 * fract(dot(gl_FragCoord.xy + 5.588238 * floor(uTime * 60.0), vec2(0.06711056, 0.00583715))));
-  if (px < 1.5) { col = crisp(uv); if (uAO > 0.0) ao = shade(uv); }
+  // only where the smear can reach the mascot is every sample checked against it
+  bool close = false;
+  if (uAngel.z > 0.0) {
+    vec2 asp = vec2(uAspect, 1.0), a = (uAngel.xy - uv) * asp, b = -stepv * asp;
+    close = length(a - b * clamp(dot(a, b) / max(dot(b, b), 1e-9), 0.0, 1.0)) < uAngel.z;
+  }
+  if (px < 1.5 || (close && angel(uv))) { col = crisp(uv); if (uAO > 0.0) ao = shade(uv); }
   else {
     bool wide = px > 2.2 * float(uTaps); // long smears read the half-size copy: no weave between the samples
     vec3 sum = vec3(0.0), wsum = vec3(0.0);
@@ -201,9 +212,13 @@ void main() {
       float t = (float(i) + n) / float(uTaps);
       vec3 w = max(vec3(1.0) + ca * vec3(0.5 - t, -abs(t - 0.5), t - 0.5) * 2.0, 0.02);
       vec2 q = uv - stepv * t;
+      if (close) { // leave out the mascot and its soft outline
+        vec2 m = uTexel * (wide ? 2.0 : 1.0), c = vec2(m.x, -m.y); // the half-size copy bleeds further
+        if (angel(q) || angel(q + m) || angel(q - m) || (wide && (angel(q + c) || angel(q - c)))) continue;
+      }
       sum += min(wide ? texture2D(tHalf, q).rgb : texture2D(tSrc, q).rgb, vec3(16.0)) * w; wsum += w;
     }
-    col = sum / wsum;
+    col = wsum.g > 0.0 ? sum / wsum : texture2D(tSrc, uv).rgb;
     if (uAO > 0.0) ao = (texture2D(tAO, uv - stepv * (0.17 * n)).r + texture2D(tAO, uv - stepv * (0.33 + 0.33 * n)).r + texture2D(tAO, uv - stepv * (0.67 + 0.33 * n)).r) / 3.0;
   }
 
@@ -280,7 +295,7 @@ export function createPost(renderer, mobile, first) {
   const mRays = make('Rays', RAYS, { tSrc: n(null), uSunUv: v2(), uAspect: n(1) });
   const mGhost = make('Ghost', GHOST, { tSrc: n(null), tHist: n(null), uVP: v2(), uKeep: n(0) });
   const U = {
-    tSrc: n(null), tDepth: n(null), tBloom: n(null), tRays: n(null), tGhost: n(null), uTexel: v2(), uVP: v2(),
+    tSrc: n(null), tDepth: n(null), tBloom: n(null), tRays: n(null), tGhost: n(null), uTexel: v2(), uVP: v2(), uAngel: { value: new THREE.Vector3() },
     uAspect: n(1), uNear: n(0.1), uFar: n(6000), uTravel: n(), uEdge: n(), uSlow: n(), uImpact: n(), uGhostMix: n(), uBloom: n(0.2), uRays: n(), uTime: n(), uDark: n(), uTaps: n(8), uFxaa: n(0), uWarp: n(0), uHeat: n(0), uTanY: n(1), tHalf: n(null), tAO: n(null), tEye: n(null), uAO: n(0), uKey: n(0.16),
     uRayCol: { value: new THREE.Vector3(1, 1, 1) }, toneMappingExposure: n(1),
   };

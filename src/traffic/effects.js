@@ -23,7 +23,7 @@ export function createEffects(scene, mobile) {
   const mk = (geo, mat, order) => { const m = new THREE.Mesh(geo, mat); m.frustumCulled = false; m.renderOrder = order; m.visible = false; scene.add(m); return m; };
 
   // --- billboards
-  const CAP = 260, G = quad(CAP, { iPos: 4, iCol: 3 });
+  const CAP = 320, G = quad(CAP, { iPos: 4, iCol: 3 });
   const glow = mk(G.g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, blending: THREE.AdditiveBlending, uniforms: { uFog: fog },
     vertexShader: `attribute vec4 iPos; attribute vec3 iCol; varying vec2 vP; varying vec3 vC; uniform float uFog;
@@ -70,7 +70,7 @@ export function createEffects(scene, mobile) {
   }), 8);
 
   // --- smoke, steam and dust: soft puffs lit by the hour of the day
-  const K = quad(48, { iPos: 4, iCol: 4 }), day = { value: 1 };
+  const PUFFS = mobile ? 60 : 140, K = quad(PUFFS, { iPos: 4, iCol: 4 }), day = { value: 1 };
   const smoke = mk(K.g, new THREE.ShaderMaterial({
     transparent: true, depthWrite: false, uniforms: { uFog: fog, uDay: day },
     vertexShader: `attribute vec4 iPos; attribute vec4 iCol; varying vec2 vP; varying vec4 vC;
@@ -91,7 +91,7 @@ export function createEffects(scene, mobile) {
     // f = unit forward vector of the decal, hl/hw half length and half width
     pool(x, y, z, fx, fy, fz, hl, hw, r, g, b, fan) { if (np < CAP) decal(P.a, np++, x, y, z, fx, fy, fz, hl, hw, r * this.gain, g * this.gain, b * this.gain, fan); },
     shadow(x, y, z, fx, fy, fz, hl, hw, k) { if (nh < 64) decal(H.a, nh++, x, y, z, fx, fy, fz, hl, hw, 0, 0, 0, k * this.gain); },
-    puff(x, y, z, size, r, g, b, a) { if (nk >= 48) return; K.a.iPos.setXYZW(nk, x, y, z, size); K.a.iCol.setXYZW(nk++, r, g, b, a); },
+    puff(x, y, z, size, r, g, b, a) { if (nk >= PUFFS) return; K.a.iPos.setXYZW(nk, x, y, z, size); K.a.iCol.setXYZW(nk++, r, g, b, a); },
     end() { flush(smoke, K.a, nk); flush(glow, G.a, ng); flush(pools, P.a, np); flush(shadows, H.a, nh); },
     counts: () => [ng, np, nh], meshes: { glow, pools, shadows, smoke },
   };

@@ -6,6 +6,7 @@ import { createNoise } from './noise.js';
 import { createDome } from './dome.js';
 import { createEnv } from './env.js';
 import { createPrecip, FX_LAYER } from './precip.js';
+import { createRush } from './rush.js';
 import { createBolt } from './bolt.js';
 import { createPost } from './post.js';
 
@@ -52,7 +53,7 @@ export function create(ctx) {
   let auto = !(state.quality in FIXED);
   const post = createPost(renderer, mobile, auto ? AUTO_START : FIXED[state.quality]);
   const gfx = ctx.gfx = { tier: 0, level: 2, post }; // level 2 high, 1 medium, 0 low: for every module
-  const precip = createPrecip(scene, noise), bolt = createBolt(scene);
+  const precip = createPrecip(scene, noise), rush = createRush(precip.air3d), bolt = createBolt(scene);
 
   const sun = new THREE.DirectionalLight(0xffffff, 1);
   sun.layers.enable(1); sun.name = 'sun';
@@ -265,6 +266,7 @@ export function create(ctx) {
     const gust = noise1(clock * 0.35) * 0.65 + noise1(clock * 1.3 + 7) * 0.35;
     fxLight.wind = 0.9 + weather.rain * 1.2 + weather.storm * (1.5 + 6.5 * gust);
     precip.update(ctx, dt, fxLight, gfx.level);
+    rush.update(ctx, dt, fxLight, gfx.level);
 
     // environment map, only when the light has really changed
     envT += realDt;
@@ -311,6 +313,7 @@ export function create(ctx) {
   const size = new THREE.Vector2(), vp = new THREE.Vector2(0.5, 0.55), sunUv = new THREE.Vector2(), tmp = new THREE.Vector3(), fwd = new THREE.Vector3();
   const params = { slow: 0, rays: 0, sunUv, near: NEAR, far: 6000, vp, dt: 1 / 60, tanY: 1 };
 
+  let mascot = null;
   function resize() {
     renderer.getDrawingBufferSize(size);
     post.setSize(size.x, size.y);
@@ -328,7 +331,7 @@ export function create(ctx) {
       // world
       camera.near = NEAR; camera.updateProjectionMatrix();
       camera.layers.set(0); camera.layers.enable(FX_LAYER);
-      precip.late(ctx, gfx.level, post.target.height);
+      precip.late(ctx, gfx.level, post.target.height); rush.late(ctx, post.target.height);
       if (frames++ < 2) { precip.warm(); bolt.mesh.visible = true; }
       // shadows fade with the light and are dropped on low tiers
       const useShadow = shadows && post.spec.shadow > 0 && sun.intensity > 0.02;
@@ -344,6 +347,17 @@ export function create(ctx) {
       vp.x += (clamp(tmp.x * 0.5 + 0.5, 0.15, 0.85) - vp.x) * 0.25;
       vp.y += (clamp(tmp.y * 0.5 + 0.5, 0.3, 0.8) - vp.y) * 0.25;
 
+      // where the mascot is, so that the blur goes around it
+      mascot ||= scene.getObjectByName('mascot');
+      const A = post.uniforms.uAngel.value; A.z = 0;
+      if (mascot?.visible && frames > 3) {
+        const g = mascot.geometry; if (!g.boundingSphere) g.computeBoundingSphere();
+        const reach = (g.boundingSphere.radius + g.boundingSphere.center.length()) * mascot.matrixWorld.getMaxScaleOnAxis();
+        tmp.setFromMatrixPosition(mascot.matrixWorld).applyMatrix4(camera.matrixWorldInverse);
+        const ahead = Math.max(0.3, -tmp.z - reach * 0.5); // its near half looks the largest
+        tmp.applyMatrix4(camera.projectionMatrix); A.set(tmp.x * 0.5 + 0.5, tmp.y * 0.5 + 0.5, reach * 1.15 / (2 * Math.tan(camera.fov * Math.PI / 360) * ahead));
+      }
+
       camera.getWorldDirection(fwd);
       tmp.set(L.sunDir[0], L.sunDir[1], L.sunDir[2]);
       const facing = fwd.dot(tmp);
@@ -355,9 +369,11 @@ export function create(ctx) {
 
       const k = state.phase === 'riding' ? state.speed : 0, rel = k / 117, top = smooth(0.72, 1, rel);
       const U = post.uniforms;
-      U.uTravel.value = k * 0.0085 * (1 - 0.55 * state.slowmo);
-      // the last stretch towards top speed: edges smear and stretch, the road ahead stays sharp
-      U.uEdge.value = 0.06 * rel * rel + 0.10 * top + 0.05 * state.slowmo + 0.25 * impact;
+      // the shutter opens with speed: close things smear into lines well before the top end
+      const pace = smooth(36, 75, k), rushing = smooth(75, 112, k);
+      U.uTravel.value = k * (0.0085 + 0.0020 * pace + 0.0035 * rushing) * (1 - 0.55 * state.slowmo);
+      // edges smear and stretch from about 150 km/h and close in above 350; the road ahead stays sharp
+      U.uEdge.value = (0.055 * pace + 0.145 * rushing) * (1 - 0.6 * state.slowmo) + 0.05 * state.slowmo + 0.25 * impact;
       heat += ((weather.shelter > 0 ? 0 : 1) - heat) * Math.min(1, params.dt * 5); // no hot air over a road in the shade
       U.uHeat.value = (heat < 0.01 ? 0 : heat) * smooth(29, 39, weather.temperature || 0) * (1 - weather.rain) * (1 - weather.cloud * 0.5) * (1 - 0.7 * L.night);
       U.uWarp.value = 0.07 * top * (1 - 0.8 * state.slowmo) * (1 + 0.12 * Math.sin(ctx.time * 31)) + 0.02 * rel;

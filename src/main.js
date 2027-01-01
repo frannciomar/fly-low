@@ -82,6 +82,7 @@ function frame(now) {
   const k = st.speed / 117;
   shake = (st.offroad ? 0.02 : 0.0022 * k) * (st.phase === 'riding' ? 1 : 0.25);
   const bob = Math.sin(ctx.time * 47) * shake + Math.sin(ctx.time * 31) * shake * 0.6;
+  const fast = Math.max(0, Math.min(1, (st.speed - 40) / 72)), rush = fast * fast * (3 - 2 * fast); // 0 at 145 km/h, 1 above 400
   // Rider's upper body: a damped spring that follows the lean and starts moving for the corner ahead.
   const riding = st.phase === 'riding', v = st.speed;
   const ahead = riding ? Math.atan((road.curvature(st.s + v * 0.7) + road.curvature(st.s + v * 1.2)) * 0.5 * v * v / 9.8) * 0.65 : 0;
@@ -94,7 +95,7 @@ function frame(now) {
   tuck += (flat * flat * (3 - 2 * flat) - tuck) * Math.min(1, dt * 1.6);
   ctx.tuck = tuck;
   ctx.hang = hang; // the cockpit moves against it (bike/bike.js)
-  rig.position.set(road.x(st.s) + st.x + Math.sin(st.lean) * 0.2 + hang * 0.72, road.y(st.s) + 1.42 + bob - hang * hang * 0.78 - tuck * 0.2, 0);
+  rig.position.set(road.x(st.s) + st.x + Math.sin(st.lean) * 0.2 + hang * 0.72, road.y(st.s) + 1.42 + bob - hang * hang * 0.78 - tuck * 0.27, 0); // lower over the road: it runs faster under the eyes
   rig.rotation.set(Math.atan(road.dy(st.s)), -Math.atan(road.dx(st.s)) - (st.heading || 0), 0, 'YXZ');
   // the body answers the machine: a nod at every gear change, leaning into the pull and into the brakes
   const pull = riding && sdt > 1e-5 ? Math.max(-1, Math.min(1, (v - lastSpeed) / sdt / 17)) : 0; lastSpeed = v;
@@ -103,10 +104,11 @@ function frame(now) {
   joltV += (-jolt * 190 - joltV * 13) * sdt; jolt += joltV * sdt;
   // very wide lens looking over the bike
   ctx.baseFov = ctx.portrait ? 98 : 74;
-  camera.fov += (ctx.baseFov + k * k * 17 - st.slowmo * 8 - camera.fov) * Math.min(1, dt * 4);
+  camera.fov += (ctx.baseFov + k * k * 7 + rush * 14 + Math.max(0, surge) * 2 * rush - st.slowmo * 8 - camera.fov) * Math.min(1, dt * 4);
   // Hanging off in corners: the head goes out and down to the inside, stays close to level and looks for the exit.
-  const buzz = k * k * 0.0016 * (riding ? 1 : 0);
-  camera.rotation.set((ctx.portrait ? -0.21 : -0.16) + tuck * 0.035 + surge * 0.012 - jolt * 0.55 + Math.sin(ctx.time * 83) * buzz, -hang * 0.24, -hang * 0.20 - hangV * 0.012 + Math.sin(ctx.time * 61) * buzz, 'YXZ');
+  // the wind comes in gusts, so the vibration swells and fades instead of humming on one note
+  const gust = 0.55 + 0.45 * Math.sin(ctx.time * 2.3) * Math.sin(ctx.time * 3.7 + 1), buzz = (k * k * 0.0012 + rush * 0.0016 * gust) * (riding ? 1 : 0);
+  camera.rotation.set((ctx.portrait ? -0.21 : -0.16) + tuck * 0.035 + surge * 0.012 - jolt * 0.55 + (Math.sin(ctx.time * 83) + 0.5 * Math.sin(ctx.time * 131 + 2)) * buzz, -hang * 0.24, -hang * 0.20 - hangV * 0.012 + Math.sin(ctx.time * 61) * buzz, 'YXZ');
   // crash cinematic (st.phaseT, real seconds): thrown forward and over, jolted by every break, eyes held on the machine
   if (st.phase === 'crash') {
     const c = ctx.crashTarget;

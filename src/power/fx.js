@@ -6,9 +6,10 @@ const OUT = '\n#include <tonemapping_fragment>\n#include <colorspace_fragment>\n
 export const SHAPE = { glow: 0, ring: 1, smoke: 2, blade: 3, star: 4, shard: 5, shock: 6, fire: 7, mist: 8 };
 const NOISE = `float h1(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float n2(vec2 p) { vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f); return mix(mix(h1(i), h1(i + vec2(1, 0)), f.x), mix(h1(i + vec2(0, 1)), h1(i + vec2(1, 1)), f.x), f.y); }`;
-const QUADS = 420, PARTS = 360, RIBBONS = 72;
+const RIBBONS = 84;
 
 export function createFx(scene, ctx) {
+  const mobile = !!ctx.quality?.mobile, QUADS = mobile ? 420 : 640, PARTS = mobile ? 340 : 520;
   const fog = { value: 0.0006 }, day = { value: 1 };
   const batch = (g, attrs, cap) => {
     const a = {}; for (const [n, k] of Object.entries(attrs)) { a[n] = new THREE.InstancedBufferAttribute(new Float32Array(cap * k), k).setUsage(THREE.DynamicDrawUsage); g.setAttribute(n, a[n]); }
@@ -27,7 +28,7 @@ export function createFx(scene, ctx) {
     // iC: centre, shape | iU, iV: half axes; iU.w alpha, iV.w opacity | iK: colour, parameter 0..1
     vertexShader: `attribute vec4 iC, iU, iV, iK; varying vec2 vP; varying vec4 vK; varying vec3 vA; uniform float uFog;
       void main() { vec4 mv = viewMatrix * vec4(iC.xyz + iU.xyz * position.x + iV.xyz * position.y, 1.0); float d = length(mv.xyz);
-        vP = position.xy; vK = iK; vA = vec3(iU.w * exp(-d * uFog) * (iC.w == 2.0 || iC.w == 8.0 ? smoothstep(2.0, 14.0, d) : smoothstep(0.35, 1.6, d)), iV.w, iC.w); gl_Position = projectionMatrix * mv; }`,
+        vP = position.xy; vK = iK; vA = vec3(iU.w * exp(-d * uFog) * (iC.w == 2.0 || iC.w > 5.5 ? smoothstep(4.0, 17.0, d) : smoothstep(0.35, 1.6, d)), iV.w, iC.w); gl_Position = projectionMatrix * mv; }`,
     fragmentShader: `varying vec2 vP; varying vec4 vK; varying vec3 vA; uniform float uDay; ${NOISE}
       void main() {
         float r = length(vP), s = vA.z, a = 0.0; vec3 c = vK.rgb; float hot = 0.0;
@@ -99,11 +100,13 @@ export function createFx(scene, ctx) {
   const M = new THREE.Matrix4(), K = new THREE.Color();
 
   const api = {
-    fog, day, right, up,
+    fog, day, right, up, ctx,
+    get few() { return ctx.embers?.few ?? 1; }, // share of the particles this device gets
+    get struck() { return ctx.struck; }, // the wreck of the last blow (traffic/havoc.js): { on, id, s, lat, h, vs, vl }
     emit(shape, x, y, z, s0, s1, life, r, g, b, opacity) {
       const p = parts[ip = (ip + 1) % PARTS];
       p.on = true; p.t = 0; p.shape = shape; p.x = x; p.y = y; p.z = z; p.s0 = s0; p.s1 = s1; p.life = life; p.r = r; p.g = g; p.b = b; p.op = opacity;
-      p.vx = p.vy = p.vz = 0; p.g_ = 0; p.drag = 0; p.rot = 0; p.spin = 0; p.long = 0; p.plane = 0; p.follow = 0; p.k = Math.random(); p.a = 1; p.delay = 0; p.floor = -1e9;
+      p.vx = p.vy = p.vz = 0; p.g_ = 0; p.drag = 0; p.rot = 0; p.spin = 0; p.long = 0; p.plane = 0; p.follow = 0; p.k = Math.random(); p.a = 1; p.delay = 0; p.floor = -1e9; p.dz = -1; p.wide = 1;
       return p;
     },
     quad(shape, x, y, z, ux, uy, uz, vx, vy, vz, r, g, b, alpha, opacity, k = 0) {
@@ -117,7 +120,7 @@ export function createFx(scene, ctx) {
     },
     // upright, across the road
     across(shape, x, y, z, w, h, rot, r, g, b, alpha, opacity, k = 0) { const c = Math.cos(rot), s = Math.sin(rot); api.quad(shape, x, y, z, w * c, w * s, 0, -h * s, h * c, 0, r, g, b, alpha, opacity, k); },
-    ground(shape, x, y, z, w, l, slope, r, g, b, alpha, opacity, k = 0) { api.quad(shape, x, y, z, w, 0, 0, 0, slope * l, -l, r, g, b, alpha, opacity, k); },
+    ground(shape, x, y, z, w, l, slope, r, g, b, alpha, opacity, k = 0) { slope += ctx.road.dy(ctx.state.s - z); api.quad(shape, x, y, z, w, 0, 0, 0, slope * l, -l, r, g, b, alpha, opacity, k); },
     ribbon(mode, ax, ay, az, bx, by, bz, width, r, g, b, opacity, seed, amp, part = 1, taper = 0) {
       if (nr >= RIBBONS) return;
       R.iA.setXYZW(nr, ax, ay, az, width); R.iB.setXYZW(nr, bx, by, bz, mode); R.iK.setXYZW(nr, r, g, b, opacity); R.iD.setXYZW(nr++, seed, amp, part, taper);
@@ -130,16 +133,17 @@ export function createFx(scene, ctx) {
         if (!p.on) continue;
         live++;
         if (!p.follow) p.z += ds;
-        if (p.delay > 0) { p.delay -= dt; continue; }
+        if (p.dz >= 0) { const S = ctx.state.s - p.z, f = -p.vz * dt; p.x += ctx.road.dx(S) * f; p.y += ctx.road.dy(S) * f; } // what rides on a wreck follows the road
+        if (p.delay > 0) { p.delay -= dt; p.z += p.vz * dt; continue; }
         p.t += dt; const k = p.t / p.life; if (k >= 1 || p.z > 3) { p.on = false; continue; }
-        const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy = p.vy * d - p.g_ * dt; p.vz *= d; p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt;
+        const d = Math.exp(-p.drag * dt); p.vx *= d; p.vy = p.vy * d - p.g_ * dt; p.vz *= p.dz < 0 ? d : Math.exp(-p.dz * dt); p.x += p.vx * dt; p.y += p.vy * dt; p.z += p.vz * dt; p.rot += p.spin * dt;
         if (p.y < p.floor && p.vy < 0) { p.y = p.floor; p.vy *= -0.3; p.vx *= 0.6; p.vz *= 0.6; }
         const s = p.s0 + (p.s1 - p.s0) * (1 - (1 - k) * (1 - k)), a = p.a * (k < 0.08 ? k / 0.08 : 1 - ((k - 0.08) / 0.92) ** 1.6);
         if (p.plane === 1) api.across(p.shape, p.x, p.y, p.z, s, s, p.rot, p.r, p.g, p.b, a, p.op, p.k);
         else if (p.plane === 2) api.ground(p.shape, p.x, p.y, p.z, s, s, 0, p.r, p.g, p.b, a, p.op, p.k);
         else if (p.long) { // streak along its own flight, seen from the camera
           const u = p.vx * right.x + p.vy * right.y + p.vz * right.z, w = p.vx * up.x + p.vy * up.y + p.vz * up.z; api.sprite(p.shape, p.x, p.y, p.z, s * p.long, s, Math.atan2(w, u), p.r, p.g, p.b, a, p.op, p.k);
-        } else api.sprite(p.shape, p.x, p.y, p.z, s, s, p.rot, p.r, p.g, p.b, a, p.op, p.k);
+        } else api.sprite(p.shape, p.x, p.y, p.z, s * p.wide, s, p.rot, p.r, p.g, p.b, a, p.op, p.k);
       }
     },
     end() {

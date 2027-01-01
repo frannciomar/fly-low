@@ -41,6 +41,19 @@ export const RIDE = {
     }
     return { rate, ch: normalise(ch, 0.2) };
   },
+  buffet() { // the head is shaken, not just the ear: soft blows of the wake on the shell, never two alike, one side then the other
+    const rate = 16000, sec = 9, ch = stereo(rate, sec);
+    let t = 0, pan = 0.5;
+    while (t < sec) {
+      const a = 0.25 + 0.95 * rnd() ** 1.7, f = range(46, 88), q = range(15, 30); pan = rnd() < 0.68 ? -pan : pan;
+      stamp(ch, rate, t, 0.24, pan * range(0.4, 1.3), (x) => a * 1.5 * Math.min(1, x * 110) * Math.exp(-x * q) * Math.tanh(1.9 * Math.sin(TAU * f * x * (1 + 0.5 * Math.exp(-x * 30)))));
+      strike(ch, rate, t, clamp(pan * 1.3, -1, 1), a * 2.2, 0.011, [[range(170, 260), 48, 1.3], [range(330, 520), 70, 1], [range(700, 1050), 110, 0.5]], 0.13, true, 0.35);
+      if (rnd() < 0.3) for (let k = 1; k < 4; k++) strike(ch, rate, t + k * range(0.03, 0.045), pan, a * 1.1 / k, 0.008, [[range(240, 420), 80, 1]], 0.07, true, 0.5); // the lining flaps
+      t += 0.05 + 0.2 * rnd() ** 1.4;
+    }
+    for (const d of ch) { unit(d); drive(d, 0.55); }
+    return { rate, ch: normalise(ch, 0.2) };
+  },
   pink() { // raw material of the live whistles (howl and wires)
     const rate = 24000, n = rate * 6;
     return { rate, ch: normalise([0, 1].map(() => { const d = white(n); return mix(filt(d.slice(), rate, 'lp', 300, 0.4), d, 0.18); }), 0.2) };
@@ -83,6 +96,18 @@ export const RIDE = {
     for (let k = 0; k < 44; k++) { const f = range(1100, 2600); strike(ch, rate, rnd() * sec, range(-0.5, 0.5), 2 + 5 * rnd() ** 2, 0.0005, [[f, 55, 1.2], [f * 1.51, 80, 0.8], [f * 2.32, 120, 0.6], [240, 60, 1]], 0.07); }
     return { rate, ch: normalise(ch, 0.17) };
   },
+  rail() { // our own noise thrown back by a guard rail or a wall, chopped by its posts: 20 a second at rate 1 (about 120 m/s)
+    const rate = 24000, sec = 2, n = rate * sec, ch = [], lv = wander(n, 40, 0.55, 1.15);
+    for (let c = 0; c < 2; c++) {
+      const body = unit(band(n, rate, 260, 1300)), edge = unit(band(n, rate, 1300, 6500));
+      for (let i = 0; i < n; i++) { const u = (i / rate * 20 + c * 0.06) % 1, e = (u < 0.18 ? u / 0.18 : Math.exp(-(u - 0.18) * 4.2)) * lv[i]; body[i] = body[i] * (0.16 + 0.84 * e) + edge[i] * 0.55 * e * e; }
+      ch.push(drive(unit(body), 0.5));
+    }
+    return { rate, ch: normalise(ch, 0.17) };
+  },
+  post() { return flyby(0.34, 0.07); }, // a pole, a lamp, a tree: a slap of air, loudest 70 ms in
+  passA() { return pass(0); },
+  passB() { return pass(1); },
   rumble() { // milled strip, 100 grooves per second at rate 1 (about 35 m/s)
     const rate = 24000, sec = 1, ch = [buf(rate, sec)];
     for (let k = 0; k < 100; k++) strike(ch, rate, k * 0.01, 0, range(0.75, 1), 0.0016, [[88, 95, 2.4], [205, 130, 1.6], [430, 210, 0.9], [960, 420, 0.5]], 0.05);
@@ -213,4 +238,33 @@ function drops(sec, perSecond, dense) {
   }
   for (const d of ch) filt(d, rate, 'peak', 2600, 0.8, -3);
   return { rate, ch: normalise(ch, 0.11) };
+}
+
+// A thin thing standing still while we do not: air torn open, loudest at `peak` seconds, pitch falling as it goes by.
+function flyby(sec, peak) {
+  const rate = 32000, n = Math.floor(rate * sec), ch = stereo(rate, sec);
+  ch.forEach((d, c) => {
+    const x = band(n, rate, 150, 9000); let a = 0, b = 0;
+    for (let i = 0; i < n; i++) { const t = i / rate - peak - c * 0.0006, f = t < 0 ? 2300 : 620 + 1680 * Math.exp(-t * 34), w = 2 * Math.sin(Math.PI * f / rate); a += w * b; const h = x[i] - a - 0.55 * b; b += w * h; const e = t < 0 ? Math.exp(t * 62) : Math.exp(-t * 19); d[i] = (b + 0.5 * a) * e * Math.min(1, i / 90); }
+  });
+  stamp(ch, rate, peak - 0.012, 0.12, 0, (x) => 0.5 * Math.min(1, x * 130) * Math.exp(-x * 34) * Math.sin(TAU * 92 * x), false);
+  return { rate, ch: normalise(fadeEnd(ch, rate, 0.1), 0.2) };
+}
+// A vehicle brushed at hundreds of km/h. Starts at the instant the two are side by side: the wall of air it pushes,
+// the hole behind it, its tyres and engine falling a fifth in a tenth of a second, and the eddies that follow.
+function pass(kind) {
+  const rate = 32000, sec = 1.15, n = Math.floor(rate * sec), ch = stereo(rate, sec);
+  ch.forEach((d, c) => {
+    const low = unit(band(n, rate, 45, 260)), air = band(n, rate, 200, 9000), wake = unit(band(n, rate, 240, 1500)), fl = wander(n, 34, 0, 1.3, 1.5); let a = 0, b = 0, p = 0, p2 = 0; const y = new Float32Array(n);
+    for (let i = 0; i < n; i++) {
+      const t = i / rate, drop = 0.56 + 0.62 * Math.exp(-Math.max(0, t - 0.012) * (kind ? 15 : 21)), w = 2 * Math.sin(Math.PI * 2100 * drop / rate);
+      a += w * b; const h = air[i] - a - 0.5 * b; b += w * h; p += (kind ? 172 : 236) * drop / rate; p2 += (kind ? 413 : 590) * drop / rate;
+      y[i] = (b + 0.6 * a) * Math.min(1, t * 260) * (Math.exp(-t * 9.5) + 0.1 * Math.exp(-t * 3));
+      d[i] = Math.min(1, t * 420) * (low[i] * 0.95 * Math.exp(-t * 11) + 1.15 * Math.sin(TAU * (58 * t + 0.9 * (1 - Math.exp(-t * 30)))) * Math.exp(-t * 15)
+        + wake[i] * fl[i] * 0.55 * Math.min(1, t * 14) * Math.exp(-t * 4.6) + (Math.tanh(2.4 * Math.sin(TAU * p)) * 0.3 + Math.sin(TAU * p2 + c) * 0.12) * Math.exp(-t * 10));
+    }
+    unit(y); for (let i = 0; i < n; i++) d[i] += y[i] * 0.85;
+  });
+  for (const d of ch) { unit(d); drive(d, 0.55); }
+  return { rate, ch: normalise(fadeEnd(ch, rate, 0.35), 0.2) };
 }

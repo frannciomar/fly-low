@@ -50,11 +50,12 @@ const HAVOC_F = `varying vec3 vLoc; varying vec4 vFx; varying vec3 vCam; varying
     if (back) { c = vec3(0.05, 0.052, 0.056) + 0.05 * hN(vLoc * 9.0); r = 0.55; m = 0.5; paint = 0.0; }
     if (k < 0.5 || abs(k - 4.0) < 0.5) { // cut by the blade (upright, hot edge) or by the water jet (level, cold and wet); behind it the section of the body
       bool wet = k > 0.5; vec3 n = normalize(wet ? vec3(0.22, 1.0, 0.05) : vec3(1.0, (vFx.z - 0.5) * 0.7, 0.0)), o = vec3(0.0, wet ? vFx.z : 0.7, 0.0); float d = dot(vLoc - o, n) * vFx.w; if (d < 0.0) discard;
-      float heat = exp(-t * 1.5); vec3 edge = wet ? vec3(0.75, 1.15, 1.35) : vec3(5.0, 0.75, 0.28); hGlow = edge * exp(-d * (wet ? 24.0 : 26.0)) * heat;
+      float heat = exp(-t * 1.5); vec3 edge = wet ? vec3(0.75, 1.15, 1.35) : vec3(5.0, 0.75, 0.28); float lick = 0.55 + 0.9 * hN(vec3(vLoc.y * 7.0, vLoc.z * 7.0, t * 2.5)); // steel at the cut: white, then orange, then a dull red that creeps into the paint
+      hGlow = wet ? edge * exp(-d * 24.0) * heat : (vec3(10.0, 6.4, 2.8) * exp(-d * 75.0 / lick) * exp(-t * 0.9) + vec3(6.0, 1.45, 0.24) * exp(-d * 24.0 / lick) + vec3(1.3, 0.09, 0.02) * exp(-d * 7.0 / lick)) * heat; if (!wet) { float s2 = smoothstep(0.34, 0.05, d / lick); c = mix(c, vec3(0.02), s2 * 0.85); r = mix(r, 0.9, s2); paint *= 1.0 - s2; }
       if (wet) { float s = hN(vec3(vLoc.x * 16.0, vLoc.y * 2.2 + t * 7.0, vLoc.z * 16.0)); c *= 0.62; r = mix(r, 0.06, 0.8); c = mix(c, vec3(0.7, 0.86, 0.92), smoothstep(0.6, 0.9, s) * exp(-t * 1.2) * 0.22); }
       if (back) { vec3 e = vLoc - vCam; float den = dot(e, n); vec3 p = vCam + e * (dot(o - vCam, n) / (abs(den) < 1e-4 ? 1e-4 : den)); float rim = length(p - vLoc);
         float rib = step(0.8, fract(p.z * 1.7)) + step(0.86, fract((wet ? p.x : p.y) * 4.0)), cab = wet ? 0.6 : smoothstep(0.55, 0.62, p.y); c = mix(vec3(0.2, 0.205, 0.215), vec3(0.055, 0.05, 0.048), cab) * (1.0 - 0.45 * min(1.0, rib)) * (0.75 + 0.5 * hN(p * 14.0)); r = wet ? 0.12 : 0.42; m = 0.65;
-        hGlow = (edge * exp(-rim * 9.0) + (wet ? vec3(0.02, 0.09, 0.13) : vec3(0.7, 0.05, 0.02)) * (0.25 + 0.75 * hN(p * 6.0))) * heat; }
+        hGlow = wet ? (edge * exp(-rim * 9.0) + vec3(0.02, 0.09, 0.13) * (0.25 + 0.75 * hN(p * 6.0))) * heat : (vec3(9.0, 4.6, 1.5) * exp(-rim * 16.0) + vec3(3.4, 0.6, 0.08) * exp(-rim * 8.0) + vec3(0.55, 0.05, 0.01) * (0.1 + 1.2 * hN(p * 6.0 + vec3(0.0, t * 1.5, 0.0))) + vec3(3.5, 1.2, 0.25) * rib * 0.35) * heat; }
     } else if (k < 1.5) { float f = exp(-t * 9.0); hGlow = vec3(0.55, 0.8, 0.3) * f * step(0.5, fract(length(vLoc) * 2.0 - t * 14.0)); }
     else if (k < 2.5) { // burnt from inside out
       float n = 0.65 * hN(vLoc * 3.4 + vFx.z * 9.0) + 0.35 * hN(vLoc * 12.0), b = t * 1.05 - 0.08, e = n - b; if (e < 0.0) discard;
@@ -144,7 +145,7 @@ export function vehicleMaterial(tex, mobile, wreck = null, havoc = null) {
           material.clearcoat *= flPaint;
         #endif`);
   };
-  m.customProgramCacheKey = () => 'flylow-vehicle3-' + (mobile ? 'm' : 'd') + (W ? 'w' : V ? 'h' : '');
+  m.customProgramCacheKey = () => 'flylow-vehicle4-' + (mobile ? 'm' : 'd') + (W ? 'w' : V ? 'h' : '');
   return { material: m, uniforms };
 }
 const CRACK = `

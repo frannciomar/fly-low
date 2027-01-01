@@ -5,20 +5,26 @@ import { BONE } from './birds.js';
 import { SHAPE as F } from './fx.js';
 
 // travel time in seconds | what remains on screen after the hit
-export const TIMING = { corte: [0.30, 0.34], grito: [0.30, 0.26], raio: [0.17, 0.50], garra: [0.32, 0.36], agua: [0.24, 0.42], missil: [0.42, 0.10] };
+export const TIMING = { corte: [0.30, 0.60], grito: [0.30, 0.26], raio: [0.17, 0.75], garra: [0.32, 0.36], agua: [0.24, 0.60], missil: [0.42, 0.10] };
 const rnd = (a, b) => a + Math.random() * (b - a), clamp = (v, a, b) => Math.min(b, Math.max(a, v)), TAU = Math.PI * 2, lerp = (a, b, t) => a + (b - a) * t;
 const hash = (n) => { const x = Math.sin(n * 127.1) * 43758.5453; return x - Math.floor(x); };
 
 export function createAttacks(fx, mascot, glow) {
   const P = new THREE.Vector3(), D = new THREE.Vector3(), Qt = new THREE.Quaternion(), Sc = new THREE.Vector3(), FWD = new THREE.Vector3(0, 0, -1), q2 = new THREE.Quaternion(), K = new THREE.Color();
-  const sparks = (s, n, speed, size, r, g, b, life = 0.7) => {
-    for (let i = 0; i < n; i++) {
-      const p = fx.emit(F.shard, s.x, s.y, s.z, size * rnd(0.5, 1.1), size * 0.3, life * rnd(0.5, 1.2), r, g, b, 0), a = rnd(0, TAU), u = rnd(-0.25, 1), c = Math.sqrt(1 - u * u) * speed * rnd(0.4, 1.1);
-      p.vx = Math.cos(a) * c; p.vz = Math.sin(a) * c * 0.8 - 6; p.vy = u * speed; p.g_ = 14; p.drag = 0.8; p.long = rnd(3, 6); p.floor = s.ground + 0.05;
-    }
+  // what a blow leaves in the air travels with the wreck and is slowly held back by the air, so that it hangs in view before it streams past the rider
+  let carry = 0, drift = 0;
+  const emit = (...a) => { const p = fx.emit(...a); p.vz = -carry; p.vx = drift; p.dz = 0.35; return p; };
+  const many = (n) => Math.floor(n * (0.35 + 0.65 * fx.few) + Math.random());
+  const flash = (s, size, r, g, b, life = 0.16) => {
+    const p = emit(F.glow, s.x, s.y, s.z + 1.5, size * 0.6, size, life, r, g, b, 0); p.a = 0.8; const q = emit(F.star, s.x, s.y, s.z + 1.6, size * 0.5, size * 0.9, life * 1.3, r, g, b, 0); q.rot = rnd(-0.4, 0.4);
+    const w = emit(F.glow, s.x, s.y, s.z + 1.7, size * 0.10, size * 0.05, life * 1.9, r * 1.4, g * 1.4, b * 1.4, 0); w.wide = 34; w.a = 0.9; // the flare a lens draws across the frame
   };
-  const flash = (s, size, r, g, b, life = 0.16) => { const p = fx.emit(F.glow, s.x, s.y, s.z + 1.5, size * 0.6, size, life, r, g, b, 0); p.a = 0.8; const q = fx.emit(F.star, s.x, s.y, s.z + 1.6, size * 0.5, size * 0.9, life * 1.3, r, g, b, 0); q.rot = rnd(-0.4, 0.4); };
-  const wash = (s, size, r, g, b, life) => { const p = fx.emit(F.glow, s.x, s.ground + 0.08, s.z, size, size, life, r, g, b, 0); p.plane = 2; p.a = 0.5; };
+  const wash = (s, size, r, g, b, life) => { const p = emit(F.glow, s.x, s.ground + 0.08, s.z, size, size, life, r, g, b, 0); p.plane = 2; p.a = 0.5; };
+  // billows of fire or smoke thrown out of the target: shape, number, colour, opacity, sizes, life, speeds
+  const billow = (s, sc, shape, n, r, g, b, op, s0, s1, life, out, up, alpha, delay = 0) => {
+    if (fx.ctx.height > fx.ctx.width) { s1 *= 0.68; out *= 0.7; alpha *= 0.85; } // upright phones see a narrow strip: the cloud must not close the road
+    for (let i = many(n); i > 0; i--) { const p = emit(shape, s.x + rnd(-0.9, 0.9) * sc, s.y + rnd(-0.3, 0.9) * sc, s.z + rnd(-1.5, 1), s0 * sc, s1 * sc * rnd(0.7, 1.2), life * rnd(0.7, 1.25), r, g, b, op); p.vx += rnd(-1, 1) * out * sc; p.vy = rnd(0.2, 1) * up; p.vz += rnd(-1, 1) * out; p.drag = 2.4; p.rot = rnd(0, TAU); p.spin = rnd(-1.6, 1.6); p.a = alpha; p.delay = delay + i * 0.010; }
+  };
 
   // where the shot leaves the machine
   function muzzle(s, m, out) {
@@ -41,8 +47,10 @@ export function createAttacks(fx, mascot, glow) {
         const b = Math.max(0, e - 0.35), w = 0.34 * sc; fx.ribbon(2, px, py, pz, s.ax + (x - s.ax) * b, s.ay + (y - s.ay) * b, s.az + (z - s.az) * b, w, c.r * 0.5, c.g * 0.5, c.b * 0.5, 0.15, 0, 0, 1, 1);
         fx.ground(F.glow, px, s.ground + 0.06, pz, 1.2 * sc, 6 * sc, 0, c.r, c.g, c.b, 0.35, 0);
       } else { // the seam of the cut keeps burning for a moment
-        const a = 1 - s.after, H = s.h * 1.5 + sc; fx.ribbon(2, x, s.ground - 0.1, z, x, s.ground + H * (1.1 + s.after * 0.4), z - 0.2, 0.16 * sc * a, c.r * 1.6 * a, c.g * 1.6 * a, c.b * 1.6 * a, 0.3 * a, 0, 0);
-        fx.ground(F.glow, x, s.ground + 0.07, z, 0.45 * sc, 9 * sc * (0.5 + s.after), 0, c.r * 1.5, c.g * 1.5, c.b * 1.5, a, 0);
+        const a = (1 - s.after) ** 1.5, H = s.h * 1.25 + 0.4, t = s.after * s.post, low = Math.min(1, t / 0.07); // it opens from the roof to the road
+        fx.ribbon(2, x, s.ground + H, z + 0.3, x, s.ground + H * (1 - low), z + 0.3, 0.07 * sc * a + 0.02, 7 * a, 3.2 * a, 0.9 * a, 0.3 * a, 0, 0);
+        fx.ground(F.glow, x, s.ground + 0.07, z, 0.40 * sc, 7 * sc * (0.5 + s.after), 0, 5 * a, 2 * a, 0.6 * a, a, 0); // the line it burnt into the asphalt
+        if (t < 0.16) { const b = 1 - t / 0.16, h = (2.2 + t * 14) * sc; fx.across(F.blade, x - s.side * t * 5, y + 0.2, z - 1, h, h * 0.9, -s.side * 0.4, c.r * b, c.g * b, c.b * b, b, 0.3); }
       }
     },
     grito(s, k, x, y, z, sc) { // fronts of sound, one after another, that grow until they swallow the target
@@ -68,6 +76,8 @@ export function createAttacks(fx, mascot, glow) {
           fx.ribbon(0, s.ax, s.ay, s.az, x, y, z, w, wr * 6 * a, wg * 6 * a, wb * 6 * a, 0.45 * a, se, amp, 1, -1);
           fx.ribbon(0, s.ax, s.ay, s.az, x, y, z, w * 0.4, wr * 3 * a, wg * 3 * a, wb * 3 * a, 0.1, se + 5.5, amp * 1.5, 1, -1);
           for (let i = 0; i < 9; i++) fx.ribbon(3 + i, s.ax, s.ay, s.az, x, y, z, w * 0.5, wr * 4 * a, wg * 4 * a, wb * 4 * a, 0.15, se, amp, 1, -1);
+          for (let i = 0; i < 2; i++) fx.ribbon(0, x + 9 * (hash(s.seed + 3) - 0.5), s.ground + 42, z - 6, x, s.ground + (i ? 0 : s.h), z, w * (i ? 0.8 : 1.7), wr * 5 * a, wg * 5 * a, wb * 5 * a, 0.3 * a, se + i * 4.1, 2.6, 1, 0); // the sky answers
+          for (let i = 0; i < 4; i++) fx.ribbon(3 + i, x + 9 * (hash(s.seed + 3) - 0.5), s.ground + 42, z - 6, x, s.ground + s.h, z, w * 0.5, wr * 3 * a, wg * 3 * a, wb * 3 * a, 0.1, se, 2.6, 1, 0);
           fx.sprite(F.glow, s.ax, s.ay, s.az, 0.42, 0.42, 0, wr * 2, wg * 2, wb * 2, a * 0.5, 0);
         }
         // current still crawling over what is left, jumping to the asphalt
@@ -132,30 +142,51 @@ export function createAttacks(fx, mascot, glow) {
     },
   };
 
-  const hit = {
-    corte(s, sc) { const c = tint(3); flash(s, 2.6 * sc, c.r, c.g, c.b); wash(s, 5 * sc, c.r, c.g, c.b, 0.4); sparks(s, 22, 13, 0.07 * sc, 5, 2.6, 1.1); const p = fx.emit(F.blade, s.x, s.y, s.z + 1, 2.4 * sc, 4.2 * sc, 0.22, c.r, c.g, c.b, 0.3); p.plane = 1; p.rot = -s.side * 0.35; p.vz = -50; },
-    grito(s, sc) {
-      const c = tint(1.6); let p = fx.emit(F.shock, s.x, s.y, s.z + 0.5, 1.4 * sc, 6.5 * sc, 0.42, 1.2 + c.r, 1.2 + c.g, 1.2 + c.b, 0.4); p.plane = 1;
-      p = fx.emit(F.shock, s.x, s.ground + 0.1, s.z, 1.5 * sc, 9 * sc, 0.5, 1 + c.r, 1 + c.g, 1 + c.b, 0.4); p.plane = 2; wash(s, 4 * sc, c.r, c.g, c.b, 0.3);
-      for (let i = 0; i < 8; i++) { p = fx.emit(F.mist, s.x + rnd(-1, 1) * s.hw, s.y + rnd(-0.4, 0.6), s.z, 0.7 * sc, 2.4 * sc, 0.7, 0.9, 0.9, 0.92, 0.8); p.vx = rnd(-1, 1) * 9 * sc; p.vy = rnd(0, 3) * sc; p.vz = -rnd(6, 22); p.drag = 3; p.a = 0.55; }
-      sparks(s, 12, 14, 0.06 * sc, 2.4, 2.4, 2.2);
+  const blow = {
+    corte(s, sc) { // white heat where the blade went through, a veil of smoke lit from inside
+      const c = tint(3); flash(s, 1.9 * sc, 3.6, 1.9, 0.7, 0.13); flash(s, 1.2 * sc, c.r, c.g, c.b, 0.10); wash(s, 5 * sc, 2.6, 0.9, 0.2, 0.7);
+      billow(s, sc, F.smoke, 5, 0.20, 0.19, 0.19, 1, 0.4, 1.7, 1.1, 2.5, 3.5, 0.42, 0.06);
     },
-    raio(s, sc) { const p = fx.emit(F.glow, s.x, s.y + 1, s.z + 2, 5 * sc, 7 * sc, 0.11, 1.4, 1.9, 4, 0); p.a = 0.4; flash(s, 2.8 * sc, 2.4, 3, 5.5, 0.16); wash(s, 11 * sc, 1.6, 2, 3.2, 0.3); sparks(s, 34, 15, 0.055 * sc, 3.2, 3.8, 6, 1.3); for (let i = 0; i < 4; i++) { const q = fx.emit(F.smoke, s.x + rnd(-1, 1), s.y, s.z, 0.6 * sc, 1.8 * sc, 1.1, 0.2, 0.2, 0.22, 1); q.a = 0.5; q.vy = 2.5; q.rot = rnd(0, TAU); q.delay = 0.05; } },
-    garra(s, sc) { const c = tint(2.2); flash(s, 1.8 * sc, c.r, c.g, c.b); const p = fx.emit(F.ring, s.x, s.y, s.z + 1, 4 * sc, 0.6 * sc, 0.28, c.r * 1.5, c.g * 1.5, c.b * 1.5, 0.2); p.plane = 1; wash(s, 4 * sc, c.r, c.g, c.b, 0.35); sparks(s, 14, 11, 0.06 * sc, 4, 2.8, 1.4); },
-    agua(s, sc) {
-      const d = 0.3 + 0.7 * fx.day.value, r = 0.8 * d, g = 1.05 * d, b = 1.2 * d; flash(s, 1.5 * sc, r * 1.6, g * 1.8, b * 2);
-      for (let i = 0; i < 34; i++) { // a crown of drops falls back on the road
-        const z = rnd(0.05, 0.11) * sc, a = rnd(0, TAU), v = rnd(4, 13) * Math.sqrt(sc), p = fx.emit(F.glow, s.x, s.y, s.z, z, z * 0.4, rnd(0.5, 1.1), r * 1.5, g * 1.6, b * 1.7, 0.7); p.vx = Math.cos(a) * v; p.vz = Math.sin(a) * v - 5; p.vy = rnd(3, 11); p.g_ = 17; p.drag = 0.5; p.long = rnd(1.4, 2.6); p.floor = s.ground + 0.05;
-      }
-      for (let i = 0; i < 7; i++) { const p = fx.emit(F.mist, s.x + rnd(-1, 1) * s.hw, s.y + rnd(-0.3, 0.7), s.z + rnd(-1, 1), 0.5 * sc, 1.9 * sc, 0.7, 0.85, 1, 1.08, 0.7); p.vx = rnd(-1, 1) * 6 * sc; p.vy = rnd(1, 4) * sc; p.vz = -rnd(0, 12); p.drag = 2.6; p.a = 0.5; p.rot = rnd(0, TAU); }
-      const p = fx.emit(F.ring, s.x, s.ground + 0.1, s.z, 0.6 * sc, 4.5 * sc, 0.5, r * 1.4, g * 1.5, b * 1.6, 0.4); p.plane = 2; p.a = 0.8;
+    grito(s, sc) { // the front bursts on the target, another runs along the ground, dust and mist are torn forward
+      const c = tint(1.6); flash(s, 2.0 * sc, 1.5 + c.r, 1.5 + c.g, 1.5 + c.b, 0.13);
+      for (let i = 0; i < 3; i++) { const p = emit(F.shock, s.x, s.y, s.z + 0.5, (1.0 - i * 0.2) * sc, (5.6 - i * 1.2) * sc, 0.34 + i * 0.06, 0.9 + c.r, 0.9 + c.g, 0.9 + c.b, 0.25); p.plane = 1; p.delay = i * 0.055; p.vz -= 22; p.a = 0.7 - i * 0.18; }
+      const p = emit(F.shock, s.x, s.ground + 0.1, s.z, 1.5 * sc, 5 * sc, 0.34, 0.7 + c.r, 0.7 + c.g, 0.7 + c.b, 0.3); p.plane = 2; wash(s, 5 * sc, c.r, c.g, c.b, 0.4);
+      billow(s, sc, F.mist, 6, 0.95, 0.93, 0.9, 0.7, 0.5, 1.9, 0.7, 7, 4, 0.38);
+      for (let i = many(7); i > 0; i--) { const q = emit(F.smoke, s.x + rnd(-1, 1) * 2 * sc, s.ground + 0.3, s.z, 0.5 * sc, 1.9 * sc, 0.9, 0.55, 0.5, 0.44, 0.9); q.vx += rnd(-1, 1) * 12; q.vy = rnd(0.5, 2); q.vz -= rnd(4, 20); q.drag = 2; q.a = 0.3; q.rot = rnd(0, TAU); }
     },
-    missil(s, sc) {
-      flash(s, 5 * sc, 5, 2.8, 1.2, 0.2); wash(s, 10 * sc, 3.4, 1.5, 0.5, 0.45);
-      for (let i = 0; i < 9; i++) { const p = fx.emit(F.fire, s.x + rnd(-1, 1) * 0.9 * sc, s.y + rnd(-0.2, 1.0) * sc, s.z + rnd(-1, 1), 0.8 * sc, rnd(1.8, 3) * sc, rnd(0.35, 0.65), 4.6, 2.4, 0.9, 0.6); p.vx = rnd(-1, 1) * 5 * sc; p.vy = rnd(0.5, 4) * sc; p.drag = 3; p.rot = rnd(0, TAU); p.spin = rnd(-2, 2); p.delay = i * 0.012; }
-      for (let i = 0; i < 6; i++) { const p = fx.emit(F.smoke, s.x + rnd(-1, 1) * sc, s.y + rnd(0.2, 1.4) * sc, s.z, 1.0 * sc, 3.2 * sc, 1.3, 0.10, 0.095, 0.09, 1); p.vy = rnd(2, 5); p.vx = rnd(-3, 3); p.drag = 1; p.a = 0.7; p.rot = rnd(0, TAU); p.spin = rnd(-0.6, 0.6); p.delay = 0.14 + i * 0.03; }
-      const p = fx.emit(F.ring, s.x, s.ground + 0.12, s.z, 1 * sc, 9 * sc, 0.4, 2.4, 1.6, 1, 0.15); p.plane = 2; sparks(s, 24, 18, 0.07 * sc, 6, 2.6, 0.8, 1);
+    raio(s, sc) { // the discharge whites out the spot, then it smoulders
+      const p = emit(F.glow, s.x, s.y + 1, s.z + 2, 5 * sc, 7 * sc, 0.11, 1.4, 1.9, 4, 0); p.a = 0.4; flash(s, 2.4 * sc, 1.9, 2.6, 5.5, 0.14); wash(s, 8 * sc, 0.8, 1.1, 2.4, 0.4);
+      for (let i = 0; i < 2; i++) { const r = emit(F.ring, s.x, s.ground + 0.12, s.z, 0.8 * sc, (4 + i * 1.5) * sc, 0.34 + i * 0.1, 0.7, 1.1, 2.8, 0.1); r.plane = 2; r.delay = i * 0.05; }
+      billow(s, sc, F.fire, 6, 1.1, 1.8, 4.6, 0.4, 0.3, 1.2, 0.3, 4, 4, 0.7); billow(s, sc, F.smoke, 7, 0.10, 0.10, 0.115, 1, 0.5, 2.1, 1.3, 2.5, 5, 0.55, 0.06);
+    },
+    garra(s, sc) {
+      const c = tint(2.2); flash(s, 2.2 * sc, c.r, c.g, c.b); wash(s, 5 * sc, c.r, c.g, c.b, 0.45);
+      for (let i = 0; i < 3; i++) { const p = emit(F.ring, s.x, s.y, s.z + 1, (4.4 + i) * sc, 0.5 * sc, 0.26, c.r * 1.5, c.g * 1.5, c.b * 1.5, 0.2); p.plane = 1; p.delay = i * 0.06; }
+      const p = emit(F.shock, s.x, s.y, s.z, 1.0 * sc, 4.2 * sc, 0.3, 0.8 + c.r, 0.8 + c.g, 0.8 + c.b, 0.2); p.plane = 1; p.a = 0.6; p.delay = 0.20; // it lets go
+      billow(s, sc, F.smoke, 4, 0.34, 0.33, 0.36, 1, 0.4, 1.6, 0.9, 4, 3, 0.35, 0.18);
+    },
+    agua(s, sc) { // the spray itself comes from the wreck; here the burst, the mist and the ring on the road
+      const d = 0.3 + 0.7 * fx.day.value, r = 0.8 * d, g = 1.05 * d, b = 1.2 * d; flash(s, 1.8 * sc, r * 1.6, g * 1.8, b * 2);
+      billow(s, sc, F.mist, 10, 0.85, 1.0, 1.08, 0.7, 0.5, 1.9, 0.8, 6, 7, 0.45); billow(s, sc, F.mist, 6, 0.9, 1.05, 1.12, 0.6, 0.3, 1.1, 0.7, 2, 13, 0.6);
+      for (let i = 0; i < 2; i++) { const p = emit(F.ring, s.x, s.ground + 0.1, s.z, 0.6 * sc, (3.0 + 1.6 * i) * sc, 0.42 + 0.1 * i, r * 1.1, g * 1.2, b * 1.3, 0.3); p.plane = 2; p.a = 0.8 - 0.3 * i; p.delay = i * 0.08; }
+    },
+    missil(s, sc) { // two blasts, the second from the tank
+      flash(s, 4.2 * sc, 4.6, 2.4, 0.9, 0.15); wash(s, 9 * sc, 2.2, 0.8, 0.2, 0.7);
+      billow(s, sc, F.fire, 11, 3.6, 1.5, 0.42, 0.75, 0.6, 1.9, 0.5, 5, 6, 0.9); billow(s, sc, F.fire, 7, 3.4, 1.25, 0.3, 0.75, 0.5, 2.1, 0.55, 4, 9, 0.9, 0.17);
+      const q = emit(F.glow, s.x, s.y + 0.6, s.z + 1, 1.8 * sc, 3.2 * sc, 0.16, 3.4, 1.6, 0.5, 0); q.delay = 0.17; q.a = 0.6;
+      billow(s, sc, F.smoke, 10, 0.075, 0.07, 0.068, 1, 0.9, 3.2, 1.6, 4, 8, 0.72, 0.16);
+      for (let i = 0; i < 2; i++) { const p = emit(i ? F.shock : F.ring, s.x, s.ground + 0.12, s.z, 1 * sc, (5.5 + i * 1.5) * sc, 0.34 + i * 0.08, 1.7, 1.0, 0.5, 0.15); p.plane = 2; }
     },
   };
-  return { muzzle, draw, hit };
+  // the blow lands: from here on the light of the attack rides on the wreck it made
+  const hit = {}, show = {};
+  for (const kind in blow) {
+    hit[kind] = (s, sc) => { const r = fx.struck; s.rec = r?.on ? r : null; s.rid = r?.id; carry = s.rec ? r.vs : fx.ctx.state.speed * 0.85; drift = s.rec ? r.vl * 0.6 : 0; blow[kind](s, sc); };
+    show[kind] = (s, k, x, y, z, sc, dt) => {
+      const r = s.rec, st = fx.ctx.state;
+      if (s.hit && r && r.on && r.id === s.rid && r.s > st.s && (kind !== 'garra' || r.t < 0.2)) { s.z = z = st.s - r.s; s.x = x = fx.ctx.road.x(r.s) + r.lat; s.ground = fx.ctx.road.y(r.s); s.y = y = s.ground + r.h + s.h * 0.45; }
+      draw[kind](s, k, x, y, z, sc, dt);
+    };
+  }
+  return { muzzle, draw: show, hit };
 }

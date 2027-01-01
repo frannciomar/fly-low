@@ -40,7 +40,7 @@ export function createMixer(ac, { mobile, impulse }) {
   const engineVol = gain(1, engineEq); // and for the engine
   const engine = gain(0, engineVol);
   // the engine leads: everything around it sits underneath
-  const airBus = gain(0.68, boltA), road = gain(0.62, boltA), traffic = gain(0.55, ambVol), ambience = gain(1.8, boltA);
+  const airBus = gain(0.62, boltA), road = gain(0.57, boltA), traffic = gain(0.5, ambVol), ambience = gain(1.8, boltA);
 
   // ---- space: two convolvers, cross-faded when the place changes, unplugged while silent ----
   const send = gain(1), sendEngine = gain(0, send), sendRoad = gain(0, send), sendTraffic = gain(0, send);

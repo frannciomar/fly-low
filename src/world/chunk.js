@@ -279,7 +279,7 @@ export class Chunk {
         for (let i = 0; i < 4; i++) face(pt(a1, side, 2.24 + pr[i][1], pr[i][0]), pt(sl, side, 2.24 + pr[i][1], pr[i][0]), pt(sl, side, 2.24 + pr[i + 1][1], pr[i + 1][0]), pt(a1, side, 2.24 + pr[i + 1][1], pr[i + 1][0]), side);
         g.col('#7d8387', -0.5); face(pt(sl, side, 2.26, 0.44), pt(a1, side, 2.26, 0.44), pt(a1, side, 2.26, 0.76), pt(sl, side, 2.26, 0.76), side);
         const q = pt(sl, side, 2.34, -0.7), t = pt(sl, side, 2.34, 0.74); g.beam(...q, ...t, 0.12);
-        if (sl % 24 === 0) { g.col(side > 0 ? '#ffb040' : '#ff4a30', 3); const m = pt(sl, side, 2.15, 0.6); g.at(...m).box(0.02, 0.09, 0.09, false); g.at(); }
+        if (sl % 12 === 0) { g.col(side > 0 ? '#ffb040' : '#ff4a30', 3); const m = pt(sl, side, 2.15, 0.6); g.at(...m).box(0.02, 0.09, 0.09, false); g.at(); }
       }
       if (B.parapet && side < 0 && z.seine > 0.5) { g.col('#bfb297'); const lo = -0.2, hi = 1.05, a = 9.7, b = 10.25; face(pt(a1, side, a, lo), pt(sl, side, a, lo), pt(sl, side, a, hi), pt(a1, side, a, hi), side); face(pt(sl, side, b, -7), pt(a1, side, b, -7), pt(a1, side, b, hi), pt(sl, side, b, hi), side); face(pt(a1, side, a, hi), pt(sl, side, a, hi), pt(sl, side, b, hi), pt(a1, side, b, hi), side); }
       if (B.fence === side && !(z.br > 0.02)) {
@@ -301,17 +301,27 @@ export class Chunk {
     for (let sl = 0; sl < L; sl += 8) {
       const row = at(sl), [B, z] = own(row), s = this.s0 + sl, tun = tunnelAt(B.id, s, 30);
       if (!tun) for (const side of [-1, 1]) {
-        if (B.stakes && sl % 16 === 0) { const p = pt(sl, side, 2.55, 0); this.put('stake', sl, ...p.slice(0, 2), 0, 1, 1, 1); }
-        else if (B.post && sl % B.post === 0 && !(z.city > 0.5) && !(z.br > 0)) { const p = pt(sl, side, 2.62, 0); this.put('post', sl, p[0], p[1] - 0.05, 0, 1, 1, 1); }
+        if (B.stakes) { const p = pt(sl, side, 2.55, 0); this.put('stake', sl, ...p.slice(0, 2), 0, 1, 1, 1); }
         if (B.lamps && sl % 32 === 16 && !('city' in z && z.city < 0.5) && (B.lamps === 2 || side < 0) && !this.underSpan(sl, 14)) { const p = pt(sl, side, 2.95, 0); this.put(B.id === 'paris' ? 'lantern' : 'lamp', sl, p[0], p[1], side > 0 ? 0 : Math.PI, 1, 1, 1); }
       }
       const cv = road.curvature(s); if (!tun && !B.lamps && Math.abs(cv) > 0.00105 && sl % 48 === 24 && !(z.br > 0)) { const side = cv > 0 ? -1 : 1, p = pt(sl, side, 2.85, 0), q = SIGN.chevron; this.put('warn', sl, p[0], p[1], 0, 1, 0.85, 1, null, cv > 0 ? q : [q[0] + q[2], q[1], -q[2], q[3]]); }
+    }
+    // an even beat of markers close to the edge, both sides: delineators in the open, bollards on the kerb in town
+    for (let sl = 0; sl < L; sl += 12) {
+      const row = at(sl), [B, z] = own(row), s = this.s0 + sl; if (B.stakes || z.br > 0 || tunnelAt(B.id, s, 30)) continue;
+      const town = B.build && ('city' in z ? z.city > 0.95 : true);
+      for (const side of [-1, 1]) {
+        if (town) { const p = pt(sl + 4, side, 2.46, 0.15); this.put('bollard', sl + 4, p[0], p[1], 0, 1, 1, 1); continue; }
+        const v = z.vr === undefined ? 0 : side > 0 ? z.vr : 1 - z.vr, rail = B.rail(row, v, side); if (rail && sl % 24) continue;
+        const p = pt(sl, side, rail ? 2.62 : 2.4, -0.05); const tall = sl % 48 === 0 ? 1.6 : 1.1; // every fourth one stands out: a beat inside the beat
+        this.put(B.yellow ? 'flex' : 'post', sl, p[0], p[1], 0, tall, tall, 1);
+      }
     }
     // signs
     const row = at(96), [B, z] = own(row), s = this.s0 + 96, clear = !(z.br > 0) && !tunnelAt(B.id, s, 110) && !galleryAt(B.id, s, 110), city = B.lamps && z.city !== 0 && !('city' in z && z.city < 0.5);
     if (clear) {
       const i = mod(this.idx, 1 << 20);
-      if (i % 14 === 6 && !this.sp[0] && !this.sp[1]) { const h = road.halfWidth(s); this.put('gantry', 96, road.x(s), road.y(s), -Math.atan(road.dx(s)), (h + 2.8) / 8.6, 1, 1, null, SIGN[['serra', 'coast_rio', 'coast_california', 'metro_ny', 'brasil'].includes(B.id) ? 'dirGreen' : 'dirBlue']); }
+      if (i % 7 === 6 && !this.sp[0] && !this.sp[1]) { const h = road.halfWidth(s); this.put('gantry', 96, road.x(s), road.y(s), -Math.atan(road.dx(s)), (h + 2.8) / 8.6, 1, 1, null, SIGN[['serra', 'coast_rio', 'coast_california', 'metro_ny', 'brasil'].includes(B.id) ? 'dirGreen' : 'dirBlue']); }
       else if ((i % 3 === 0 || i === 1) && !city) {
         for (const side of r() < 0.5 ? [1, -1] : [-1, 1]) for (const d of [10.5, 14]) {
           const sl = 60 + r() * 70, y = this.ground(sl, side, d), ry = road.y(this.s0 + sl); if (y < ry - 4.5 || y > ry + 5 || y < this.row.waterY + 0.5) continue;

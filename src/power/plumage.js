@@ -73,6 +73,36 @@ export class Plumage extends Kit {
     const d = (z1 - z0) / n;
     for (let i = 0; i < n; i++) { const z = z0 + d * i, a = (zz, s, h) => at(zz, s, q, h).p; this.facet([a(z, s0, 0.007), a(z + d * 0.55, s0, 0.014), a(z + d * 0.55 + rake, s1, 0.014), a(z + rake, s1, 0.007)], at(z, (s0 + s1) / 2, q, 0).n, S.metal, bone, { k: 0.35 }); }
   }
+  // armour plate that wraps a fairing: from z0 to z1, s0 to s1 along the section, low in front and lifted behind, so that plates overlap like scales.
+  // rake: how far the lower edge runs back; cut: same for the rear edge; edge: colour of the lip
+  armor(at, q, { z0, z1, s0, s1, rake = 0, cut = rake, h = 0.016, slot = S.main, edge = S.dark, k = 1 }, bone) {
+    const V = [s0]; for (let v = Math.floor(s0) + 1; v < s1 - 0.02; v++) V.push(v - 0.001, v + 0.001); V.push(s1);
+    const N = 3, P = (i, v, lift) => { const t = i / N, u = (v - s0) / (s1 - s0), z = lerp(z0 + rake * u, z1 + cut * u, t); return at(z, v, q, lift ?? 0.004 + h * t); };
+    for (let j = 0; j < V.length - 1; j++) {
+      const a = V[j], b = V[j + 1];
+      for (let i = 0; i < N; i++) this.facet([P(i, a).p, P(i, b).p, P(i + 1, b).p, P(i + 1, a).p], P(i, (a + b) / 2).n, slot, bone, { k });
+      this.facet([P(N, a).p, P(N, b).p, P(N, b, -0.004).p, P(N, a, -0.004).p], [0, 0, 1], edge, bone, { k: 0.8 });
+    }
+    for (const [v, o] of [[s0, V[1]], [s1, V[V.length - 2]]]) for (let i = 0; i < N; i++) { const a = P(i, v).p, b = P(i + 1, v).p; this.facet([a, b, P(i + 1, v, -0.004).p, P(i, v, -0.004).p], sub(a, P(i, o).p), edge, bone, { k: 0.7 }); }
+  }
+  // sleeve of overlapping lames around a limb from a to b: the muscle of the wing. from, to: degrees, 0 ahead, 90 up, 180 behind
+  sleeve(a, b, { n = 3, r0, r1, t0 = 0, t1 = 1, from = -75, to = 165, deep = 1.35, slots = [S.main], edge = S.dark, sides = 7 }, bone) {
+    const axis = sub(b, a), arc = (c, r, i) => { const t = (from + ((to - from) * i) / sides) * rad, z = -Math.cos(t); return add([c[0], c[1] + Math.sin(t) * r, c[2] + z * r * (z > 0 ? deep : 1)], axis, 0.10 * Math.sin(t)); }; // skewed: the lames sweep back over the top
+    const R_ = (t) => lerp(r0, r1, t) * (0.92 + 0.30 * Math.sin(Math.PI * Math.min(1, t * 1.15))); // a belly, like a muscle
+    for (let m = 0; m < n; m++) {
+      const u = lerp(t0, t1, m / n), v = lerp(t0, t1, (m + 1) / n) + 0.03, A = mix(a, b, u), C = mix(a, b, v), ra = R_(m / n), rb = R_((m + 1) / n) * 1.14, s = slots[m % slots.length];
+      for (let i = 0; i < sides; i++) {
+        const P = arc(A, ra, i), Q = arc(A, ra, i + 1), W = mix(a, b, lerp(u, v, 0.80)), rw = lerp(ra, rb, 0.80), X = arc(W, rw, i), Y = arc(W, rw, i + 1), R = arc(C, rb, i + 1), T = arc(C, rb, i), o = sub(mix(P, R, 0.5), mix(A, C, 0.5));
+        this.facet([P, Q, Y, X], o, s, bone); this.facet([X, Y, R, T], o, edge, bone); // painted lip
+        this.facet([T, R, arc(C, rb * 0.80, i + 1), arc(C, rb * 0.80, i)], axis, S.dark, bone, { k: 0.7 });
+      }
+    }
+  }
+  // light set in the keel: bezel, dark well, lit hexagon with a bar across it
+  core(c, r, bone, n = [0, -1, 0]) { const o = (h) => add(c, n, h); this.disc(o(0.004), n, r, S.metal, bone, 6); this.disc(o(0.007), n, r * 0.80, S.dark, bone, 6); this.disc(o(0.010), n, r * 0.58, S.glow, bone, 6); this.facet([[-r * 0.9, 0, -r * 0.09], [r * 0.9, 0, -r * 0.09], [r * 0.9, 0, r * 0.09], [-r * 0.9, 0, r * 0.09]].map((p) => add(o(0.013), p)), n, S.metal, bone); }
+  // row of swept fins along the spine, like the seat hump of a racer
+  spines(at, z0, z1, n, h, slot, bone) { for (let i = 0; i < n; i++) { const z = lerp(z0, z1, i / Math.max(1, n - 1)), g = h * (1 - 0.45 * i / n), y = (zz) => at(zz, 0, 1).p[1] - 0.010; this.slab([[0, y(z), z], [0, y(z) + g * 0.75, z + g * 1.5], [0, y(z) + g, z + g * 2.5], [0, y(z + g * 1.7), z + g * 1.7]], [1, 0, 0], 0.016, i % 2 ? S.dark : slot, bone, { crown: 0.006 }); } }
+
   // faceted tube through [z, y, half width, half height, x]: bills, necks, legs
   prism(path, slot, bone, { sides = 6, k = 1, x = 0, caps = false } = {}) {
     const X = (r) => x + (r[4] || 0), V = path.map((r, i) => {
@@ -141,6 +171,12 @@ export class Plumage extends Kit {
       };
       const U = A.upper !== undefined; if (U) spar(mix(SH, E, 0.12), mix(SH, E, 0.86), 1.15, 1.0, A.upper, A.nose, b0);
       spar(mix(E, W, 0.05), mix(E, W, 0.90), 1.05, 0.95, A.fore, A.nose, b1); spar(mix(W, H, 0.06), mix(W, H, 1.15), 0.95, 0.5, A.hand, A.handNose ?? A.nose, b2);
+      // muscle: armoured deltoid over the upper arm, vambrace on the forearm, a cutter that runs out past the hand, a running light below the nose
+      const Ms = w.muscle || [S.main], lip = w.lip ?? S.second, up = (p, z = 0) => off(p, r * 0.15, z), G = r * (w.mass || 1.9);
+      this.sleeve(up(mix(SH, E, -0.20)), up(E), { r0: G * 1.15, r1: G * 0.74, t1: 0.90, slots: Ms, edge: lip }, b0); this.sleeve(up(E), up(W), { n: 3, r0: G * 0.82, r1: G * 0.58, t0: 0.10, t1: 0.90, from: -80, to: 110, slots: Ms, edge: lip }, b1);
+      const out = add(H, sub(H, W), w.cutter ?? 0.75), ed = A.cutter ?? S.metal;
+      this.slab([off(mix(W, H, -0.10), 0, -r * 1.5), off(mix(W, H, 0.7), 0, -r * 1.75), out, off(mix(W, H, 0.9), 0, r * 0.3), off(W, 0, r * 0.8)], [0, 1, 0], r * 0.42, ed, b2, { crown: r * 0.30, rim: ed });
+      for (const [a, b, s0, s1, bn] of [[E, W, 0.16, 0.88, b1], [W, H, 0.12, 1.0, b2]]) { const u = mix(a, b, s0), v = mix(a, b, s1); this.slab([off(u, -r * 0.95, -r * 1.02), off(v, -r * 0.70, -r * 0.92), off(v, -r * 0.72, -r * 0.62), off(u, -r * 0.97, -r * 0.62)], [0, -1, -0.5], 0.006, S.glow, bn, { rim: S.dark }); }
       // exposed running gear: a fork along the upper arm, a coil-over and a thin rod under the forearm
       const y = U ? -r * 0.55 : r * 0.35; this.fork(off(SH, y, r * 0.2), off(E, y, r * 0.2), r * (U ? 0.55 : 0.85), b0, A.tube); this.fork(off(SH, y - r * 0.2, r * 1.6), off(E, y - r * 0.2, r * 1.1), r * 0.42, b0, S.metal);
       this.shock(off(mix(E, W, 0.02), -r * 0.85, r * 0.9), off(mix(E, W, 0.80), -r * 0.75, r * 0.7), r * 0.46, b1, A.spring); this.fork(off(mix(W, E, 0.02), -r * 0.8, -r * 0.1), off(mix(W, E, 0.85), -r * 0.85, -r * 0.1), r * 0.34, b1, A.tube);
@@ -152,6 +188,6 @@ export class Plumage extends Kit {
   fan({ n, L, W, spread, z, y = 0.02, x = 0.05, slots, tip = null, shape = 'chisel', lc = 1, droop = 0.05, covers, coverL = 0.42 }, bone) {
     const one = (t, o) => { const a = t * spread * rad, e = Math.abs(t); this.blade([t * x, y - e * 0.02 + (o.dy || 0), z], [Math.sin(a), 0, Math.cos(a)], norm([t * 0.35, 1, 0]), lerp(L[0], L[1], Math.pow(e, lc)) * (o.f || 1), W * (o.w || 1), { slots: pick(slots, e), tip: pick(tip, e) ?? null, shape, droop, flex: [0, 0.4], q: t < 0 ? -1 : 1, bone, base: 0.6, ...o }); };
     for (let i = 0; i < n; i++) one(((i / (n - 1)) * 2 - 1), { dy: -Math.abs(i - (n - 1) / 2) * 0.003 });
-    if (covers) for (const s of [1, -1]) for (let i = 0; i < 4; i++) one(((i / 3) * 2 - 1) * 0.7, { dy: s * 0.016, f: coverL * Math.min(1, (L[1] / L[0]) * 1.6), w: 1.4, slots: covers, tip: null, shape: 'plate', flex: [0, 0.05] });
+    if (covers) for (const s of [1, -1]) for (let i = 0; i < 4; i++) one(((i / 3) * 2 - 1) * 0.7, { dy: s > 0 ? 0.016 : -0.030, f: coverL * Math.min(1, (L[1] / L[0]) * 1.6), w: 1.4, slots: covers, tip: null, shape: 'plate', flex: [0, 0.05] });
   }
 }

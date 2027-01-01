@@ -1,13 +1,16 @@
-// The mascot and its power. It comes in at 400 km/h, flies high beside the rider, above the horizon and never over the road, moves to the side of the threat,
-// and with ctx.power.active it clears the way: ahead, and shoulder to shoulder too.
+// The guardian angel ('mascot' in code) and its power. It comes in at 400 km/h, flies high beside the rider, above the horizon and never over the road, moves to the side of the threat,
+// and with ctx.power.active it clears the way: ahead, and shoulder to shoulder too. Every attack spends energy; scraping past vehicles brings it back.
 import * as THREE from 'three';
 import { createRig } from './rig.js';
 import { createFx, SHAPE } from './fx.js';
 import { createAttacks, TIMING } from './attacks.js';
 import { paletteOf, writePalette } from './palette.js';
 
-// metres: how far ahead it looks, what counts as shoulder to shoulder, and the room left in front of the rider when the blow lands
-const REACH = 112, BESIDE = 9, IMPACT = 4, SNAP = 0.7; // SNAP: at this range the shot travels faster
+// metres: how far ahead it looks, what counts as shoulder to shoulder, and where the blow lands: centre of the target, never closer than NOSE to its near end
+const REACH = 112, BESIDE = 9, IMPACT = 20, NOSE = 10, SNAP = 0.7; // SNAP: at this range the shot travels faster
+const CHARGES = 6, GRAZE = [0.8, 2.2]; // attacks in a full charge; what a near miss gives back, from the widest to the closest (about 1.5)
+// how far past its own half width a vehicle still is a threat (ahead, alongside). Wider than this it is left alone, so that it can be scraped past
+const THREAT = 0.62, TOUCH = 0.52;
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v)), ease = (k, dt) => 1 - Math.exp(-k * dt), smooth = (t) => t * t * (3 - 2 * t);
 
 export function create(ctx) {
@@ -22,6 +25,18 @@ export function create(ctx) {
   const M = new THREE.Matrix4(), q = new THREE.Quaternion(), e = new THREE.Euler(0, 0, 0, 'YXZ'), pos = new THREE.Vector3(), scl = new THREE.Vector3(), V = new THREE.Vector3();
   const pose = { phase: 0, amp: 0.5, dihedral: 0.1, sweep: 0.1, incidence: 0, cut: 0, cutSide: 1, side: 1, neckP: 0, neckY: 0, headP: 0, headY: 0, headR: 0, jaw: 0, tailP: 0, tailY: 0, legs: 0 };
   const strikeEvent = { kind: '', x: 0, y: 0, z: 0, travel: 0 }, callEvent = { bike: '', side: 1 };
+
+  let charge = CHARGES;
+  const able = () => charge > 1 - 1e-6;
+  function setCharge(v, gained) {
+    v = clamp(v, 0, CHARGES); if (v === charge) return;
+    charge = v; state.power.charge = v / CHARGES; events.emit('charge', { level: state.power.charge, gained, empty: !able() });
+  }
+  const spend = () => { if (!able()) return false; setCharge(charge - 1, false); return true; };
+  state.power.charge = 1; state.power.charges = CHARGES;
+  // the rider is touching a vehicle (traffic.js asks): true = the angel destroys it. A blow already on its way was paid for
+  state.power.guard = (id) => shots.some((s) => s.on && !s.hit && s.id === id) || spend();
+  events.on('nearMiss', (e) => { if (state.power.ready) setCharge(charge + GRAZE[0] + (GRAZE[1] - GRAZE[0]) * clamp(1 - (e?.gap ?? 0.7) / 1.4, 0, 1), true); });
 
   function paint() {
     const o = state.options || {}, id = state.power?.bike || o.tema, key = id + o.pintura;
@@ -43,10 +58,12 @@ export function create(ctx) {
     [s.dur, s.post] = TIMING[s.kind] || TIMING.corte; s.dur *= SNAP; return s;
   }
   function aim(s, t) { s.x = t.x; s.y = t.y + (t.height || 1.5) * 0.45; s.z = t.z; s.h = t.height || 1.5; s.hw = t.halfW || 0.9; s.ground = t.y; }
+  const strikeAt = (t) => Math.max(IMPACT, (t.halfL || 2.2) + NOSE);
   function launch(t, d) {
     const s = open(t.id); aim(s, t);
-    // never later than most of the time left before contact
-    s.dur = clamp(Math.min(s.dur, (d / Math.max(state.speed + 22, 60)) * 0.7), 0.05, s.dur);
+    // timed to land at the striking distance; a target that showed up late is hit as soon as possible, well before contact
+    const closing = Math.max(10, state.speed - (t.v || 0)), room = d - strikeAt(t);
+    s.dur = clamp(room > 0 ? room / closing : (d - (t.halfL || 2.2)) / closing * 0.5, 0.05, s.dur);
     lunge = 1; if (s.kind === 'corte') { cut = 1; cutSide = -side; } if (s.kind === 'grito' || s.kind === 'agua') jaw = Math.max(jaw, 1);
     Object.assign(strikeEvent, { kind: s.kind, x: s.x, y: s.y, z: s.z, travel: s.dur }); events.emit('strike', { ...strikeEvent });
     call(5.5);
@@ -68,7 +85,7 @@ export function create(ctx) {
     Object.assign(strikeEvent, { kind: s.kind, x: s.x, y: s.y, z: s.z, travel: 0 }); events.emit('strike', { ...strikeEvent }); land(s); call(5.5);
   });
   const reset = () => { for (const s of shots) s.on = false; for (const r of recent) r.id = null; fx.clear(); vis = 0; called = false; };
-  events.on('respawn', reset);
+  events.on('respawn', () => { reset(); setCharge(CHARGES, false); });
   events.on('powerOn', () => { burst = 1; }); // the ring opens once the mascot has flown in
   events.on('powerOff', () => { burst = 0; });
 
@@ -77,20 +94,20 @@ export function create(ctx) {
     for (let i = 0; i < list.length; i++) {
       const t = list[i], d = t.s - state.s, lat = t.lat - (x + turn * clamp(d, 0, 45) * 0.6), off = Math.abs(lat), w = t.halfW || 0.9, long = t.halfL || 2.2;
       if (d < 75 && d > -10 && off > 0.7 && off < 7) { const v = Math.abs(d) + (t.police ? -40 : 0) + off * 4; if (v < best) { best = v; threat = Math.sign(lat); } }
-      if (!active || fired || gap > 0 || d > REACH) continue;
-      const beside = d < BESIDE + long, reach = w + (beside ? (t.police ? 2.0 : 0.95) : t.barricade ? 2.3 : 1.45);
-      if (off > reach || seen(t.id)) continue;
-      // hold the blow until it can land right in front of the rider, so the wreck fills the view
+      if (!active || fired || gap > 0 || d > REACH || !able()) continue;
+      const beside = d < BESIDE + long, reach = w + (beside ? (t.police ? 2.0 : TOUCH) : t.barricade ? 1 : THREAT);
+      if (off > reach || (d < 0 && !t.police) || seen(t.id)) continue; // what has been passed is no threat, unless it gives chase
+      // hold the blow until it can land at the striking distance: near enough to fill the view, far enough to be watched
       const closing = Math.max(0, state.speed - (t.v || 0));
-      if (!beside && d - long > IMPACT + closing * (TIMING[state.power.kind] || TIMING.corte)[0] * SNAP) continue;
-      launch(t, Math.max(0, d - long)); gap = 0.07; fired = true;
+      if (!beside && d > strikeAt(t) + closing * (TIMING[state.power.kind] || TIMING.corte)[0] * SNAP) continue;
+      spend(); launch(t, Math.max(0, d)); gap = 0.07; fired = true;
       wantY = clamp(Math.atan2(rx + k * 1.4 - t.x, -t.z + 0.1), -0.9, 0.9);
     }
     if (threat && threat !== side) swap(threat);
   }
 
   function fly(dt, real) {
-    const p = state.power, b = mascot.bird, o = b.pose, riding = state.phase === 'riding', act = p.active && riding ? 1 : 0;
+    const p = state.power, b = mascot.bird, o = b.pose, riding = state.phase === 'riding', act = p.active && riding && able() ? 1 : 0; // out of energy it only keeps company
     fold += (act - fold) * ease(5, dt); const cruise = clamp(state.speed / 90, 0, 1);
     // seat beside the rider: follows the body with a little delay, never the road itself
     const tx = ctx.rig.position.x - road.x(state.s), ty = ctx.rig.position.y - road.y(state.s);
@@ -141,7 +158,7 @@ export function create(ctx) {
         if (s.t >= s.dur) {
           const r = recent[ir = (ir + 1) % recent.length]; r.id = s.id; r.t = clock; let ok = false;
           destroying = true; try { ok = !!ctx.traffic?.destroy?.(s.id, s.kind); } finally { destroying = false; }
-          if (ok) land(s); else { s.on = false; continue; }
+          if (ok) land(s); else { s.on = false; setCharge(charge + 1, false); continue; } // it was gone already: the energy comes back
         }
       } else {
         s.z += moved; s.after = (s.t - s.dur) / s.post; // what is left stays on the road

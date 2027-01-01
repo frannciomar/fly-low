@@ -1,7 +1,7 @@
 // LCD: the whole UI of the game (written in Portuguese, translated by core/i18n.js). Two formats share the canvas: the full screen of the digital panel
 // and, on the classic panel, the strip under the speedometer (top SH px of the canvas).
 import * as THREE from 'three';
-import { GAME_NAME, AUTHOR, MAX_LIVES, STAGES, CHECKPOINT_ENABLED } from '../config.js';
+import { AUTHOR, MAX_LIVES, STAGES, CHECKPOINT_ENABLED } from '../config.js';
 import { drawLogo, LOGO_RATIO } from '../core/logo.js';
 import { OPTIONS, QUALITIES } from '../core/game.js';
 import { themeOf, themeFor } from './themes.js';
@@ -31,6 +31,16 @@ const ICON = {
   modo: 'M13.500 3l-8 10.500h5.500l-1.500 7.500 9-11h-5.500z',
   quality: 'M4 7h9M17 7h3M4 17h3M11 17h9M15 4.8v4.4M9 14.8v4.4',
 };
+// the six guardian angels, filled, on a 48 grid; each one wears a halo (drawn apart)
+const ring = (x, y, r) => `M${x - r} ${y}a${r} ${r} 0 1 0 ${2 * r} 0a${r} ${r} 0 1 0 ${-2 * r} 0z`;
+const ANGEL = {
+  japao: 'M21 16Q24 12.500 29 13.500Q32 14.500 33.500 17L47.500 20.800L33 22Q30 23 29.500 27Q29.500 31 32 35Q34.500 40.500 30.500 44Q27.500 46.800 22 46.800L4 46.800Q9 44.800 10.500 42.300L2.500 41.500Q8.500 39.800 10.500 37L4.500 35.500Q13 32.500 18 31.500Q22.500 30.500 22.500 27Q23 24 21 21Q19.500 18.500 21 16z' + ring(28.5, 17.6, 1.5) + 'M14 39.500Q22 41 27 35.500Q25 43.500 14 39.500z',
+  brasil: 'M7 46.500Q5.500 30 12 20.500Q18.500 11.500 28 12.500Q36 13 40.500 18Q46 24 44 32Q43 36.500 39.500 39Q40.500 33 36.500 30L33.500 29.500Q32.500 33 34.500 35.500Q31.500 37.500 29 35Q29.500 41 32 46.500zM22.500 18.500Q29 16 32.500 18.500Q32.500 25 28.500 27.500Q22 26.500 22.500 18.500z' + ring(28, 21.5, 2.3) + 'M34.500 17L36.300 17.600Q34.800 22 36.300 27.300L34.500 27Q33 22 34.500 17z',
+  italia: 'M24 10.500Q27.300 12 27.800 17Q36 17.500 41 23.500Q46 30 47 41Q40.500 32 33.500 30.500L29 31L28 37.500L31.500 47L24 44L16.500 47L20 37.500L19 31L14.500 30.500Q7.500 32 1 41Q2 30 7 23.500Q12 17.500 20.200 17Q20.700 12 24 10.500zM23 20L19.500 29L23 28.300L21.500 36.500L28 25.800L24.300 26.400L26 20z',
+  eua: 'M6 46.500L9.500 39L5 37L10 31L7 28Q11.500 13.500 25 12.800Q33.500 12.800 37.500 18Q45 18.500 46 25.500Q46.500 31 42.500 35.500Q42 30 37.500 28.800Q33.500 29 31.500 31.500L36 37L30.500 37.500L34 42.500L27.500 42L29 46.500zM25.500 18.500L36.500 21.300Q34.500 25.300 30.500 24.800Q27 23.800 25.500 18.500z',
+  noruega: 'M47 27.500Q38.500 19.500 27.500 19.500Q25.500 13 18 11Q20 17 18.500 21Q12 23 8.500 25.800Q6.500 18.500 1 15Q2.500 23.500 4 28.500Q3 33.500 1.500 40Q7 36.500 9.500 31.200Q14 33.300 19.500 34Q18 41 13 45.500Q23 43.500 27.500 34.600Q33.500 34.800 38 33.400L35 31.300L43 30.800z' + ring(38.5, 25.7, 1.5) + 'M31 23.500L32.500 23.500Q31.300 27 32.500 30.500L31 30.500Q29.800 27 31 23.500zM27.300 23.500L28.800 23.500Q27.600 27 28.800 30.500L27.300 30.500Q26.100 27 27.300 23.500z',
+  russia: 'M8 10.500Q13 14.500 18 15Q24 13.500 30 15Q35 14.500 40 10.500Q41 17 39.500 21Q42 27 41 34Q38 46.500 24 47Q10 46.500 7 34Q6 27 8.500 21Q7 17 8 10.500z' + ring(16.8, 24.5, 6.3) + ring(31.2, 24.5, 6.3) + ring(17.8, 24.5, 2.9) + ring(30.2, 24.5, 2.9) + 'M24 28.500L27 32L24 37.500L21 32z',
+};
 const TAB_H = 136, TABS_W = 920, CELL_H = (H - TAB_H) / 2, LIST_W = 316, ROW_H = (H - TAB_H) / 6; // the close control takes what the tabs leave
 // music tab: the track list, the transport row under it (the last button takes what is left); the volumes open from the speaker
 const TRANSPORT = ['music:prev', 'music:play', 'music:next', 'music:shuffle', 'music:repeat', 'music:volume', 'music:add'];
@@ -51,7 +61,7 @@ export function createDash(ctx) {
   const km = (m, d = 1) => nf(Math.max(0, m) / 1000, d);
   const px = ctx.quality.mobile ? 0.75 : 1;
   const make = () => { const c = document.createElement('canvas'); c.width = W * px; c.height = H * px; return c; };
-  const canvas = make(), back = make(), paths = Object.fromEntries(Object.entries(ICON).map(([k, d]) => [k, new Path2D(d)]));
+  const canvas = make(), back = make(), paths = Object.fromEntries(Object.entries(ICON).map(([k, d]) => [k, new Path2D(d)])), angels = Object.fromEntries(Object.entries(ANGEL).map(([k, d]) => [k, new Path2D(d)]));
   const g = canvas.getContext('2d', { alpha: false });
   const texture = new THREE.CanvasTexture(canvas);
   texture.colorSpace = THREE.SRGBColorSpace; texture.anisotropy = 4;
@@ -82,13 +92,19 @@ export function createDash(ctx) {
   });
   ctx.events.on('engineStart', () => { sweepT = 0; crash = null; });
   ctx.events.on('nearMiss', () => { near = 1; });
+  let charge = 1, energy = 1, dry = false, gainT = 9, spendT = 9, dryT = 0, told = 0; // the angel's energy; `energy` is the level on screen, easing to the real one
+  ctx.events.on('charge', (e) => {
+    if (e.empty && !dry && told < 3 && ctx.state.phase === 'riding') { dryT = 3; told++; } // how to get it back, the first few times
+    if (e.gained) { gainT = 0; if (!e.empty) dryT = 0; } else if (e.level < charge) spendT = 0;
+    charge = e.level; dry = e.empty; acc = 1;
+  });
   let downed = false, lostT = 0; // a police vehicle crashed out; told once the chase is over
   ctx.events.on('policeDown', () => { downed = true; });
   ctx.events.on('destroyed', (e) => { if (e?.police) downed = true; });
   const news = []; let newsT = 0, powerT = 9; // things just unlocked, told one at a time
   ctx.events.on('unlock', (e) => { if (e && BIKES[e.bike]) { news.push(e); acc = 1; } });
   ctx.events.on('powerOn', () => { powerT = 0; acc = 1; });
-  ctx.events.on('respawn', () => { downed = false; lostT = 0; });
+  ctx.events.on('respawn', () => { downed = false; lostT = 0; dryT = 0; });
   let trackT = 0; // the name of a new song, for a moment
   ctx.events.on('track', () => { trackT = 3.5; acc = 1; });
 
@@ -106,6 +122,28 @@ export function createDash(ctx) {
   const rule = (x, y, w, h) => { g.fillStyle = C.line; g.fillRect(x, y, w, h); };
   const alpha = (a, f) => { const p = g.globalAlpha; g.globalAlpha = p * clamp(a); f(); g.globalAlpha = p; };
   const icon = (key, x, y, s, color) => { g.save(); g.translate(x, y); g.scale(s / 24, s / 24); g.lineWidth = 1.7; g.lineCap = g.lineJoin = 'round'; g.strokeStyle = color; g.stroke(paths[key]); g.restore(); };
+  const angelIcon = (id, x, y, s, color, halo = color) => { // centred
+    g.save(); g.translate(x - s / 2, y - s / 2); g.scale(s / 48, s / 48); g.fillStyle = color; g.fill(angels[id] || angels.japao, 'evenodd');
+    g.lineWidth = 2.6; g.strokeStyle = halo; g.beginPath(); g.ellipse(24, 4.6, 10.5, 3, 0, 0, 7); g.stroke(); g.restore();
+  };
+  // one cell per attack; the last one fills up paler until it is worth an attack. Full colours of the bike, red outlines once empty
+  const cellsOf = (x, y, w, h, level, live = true) => {
+    const n = ctx.power?.charges || 6, gp = w > 400 ? 12 : 6, cw = (w - gp * (n - 1)) / n, sk = h * 0.22, blink = live && dry && (clock * 3 % 1) < 0.5;
+    const cellAt = (i, k) => { const X = x + i * (cw + gp); g.beginPath(); g.moveTo(X + sk, y); g.lineTo(X + sk + (cw - sk) * k, y); g.lineTo(X + (cw - sk) * k, y + h); g.lineTo(X, y + h); g.closePath(); };
+    for (let i = 0; i < n; i++) {
+      const k = clamp(level * n - i), full = k > 0.98;
+      cellAt(i, 1); g.fillStyle = C.line; g.fill();
+      if (blink) { g.lineWidth = 5; g.strokeStyle = alarm(); g.stroke(); }
+      if (k > 0.03) { cellAt(i, full ? 1 : k); g.fillStyle = C.accent; alpha(full ? 1 : 0.5, () => g.fill()); if (live && gainT < 0.6) { g.fillStyle = C.ink; alpha(0.75 * (1 - gainT / 0.6), () => g.fill()); } }
+    }
+  };
+  // riding: the angel and its energy. The badge lights up when it is at the rider's side
+  const angelRow = (x, y, w, h) => {
+    const on = ctx.power.active, out = dry && (clock * 3 % 1) < 0.5, pop = 1 + 0.16 * Math.max(0, 1 - Math.min(gainT, spendT) / 0.3);
+    box(x, y, h * 1.12, h, h * 0.2, out ? alarm() : on && !dry ? C.accent : C.line);
+    angelIcon(ctx.power.bike, x + h * 0.56, y + h * 0.5, h * 0.86 * pop, out ? WHITE : on && !dry ? C.on : C.ink);
+    cellsOf(x + h * 1.12 + 22, y + h * 0.14, w - h * 1.12 - 22, h * 0.72, energy);
+  };
   const helmet = (x, y, s, on) => { // life icon, s = height, on = 0..1: a side hit leaves half a helmet
     g.save(); g.translate(x, y); g.scale(s / 40, s / 40);
     const shell = new Path2D(); shell.moveTo(3, 34); shell.bezierCurveTo(-4, 8, 12, 0, 24, 1); shell.bezierCurveTo(38, 2, 45, 13, 44, 24); shell.lineTo(42, 34); shell.bezierCurveTo(38, 40, 28, 39, 22, 38); shell.lineTo(8, 38); shell.closePath();
@@ -180,7 +218,11 @@ export function createDash(ctx) {
       else if (goal) { text(t_(goal.text), x + 70, y + 78, 32, C.ink, { w: 500, max: w - 70 }); bar(goal, x + 70, y + 92, w - 70, y + 42); }
       y += 115;
     };
-    row(b.mascotOpen, b.mascotGoal, (a, c) => { g.strokeStyle = b.mascotOpen ? C.accent : C.dim; g.lineWidth = 6; g.lineCap = g.lineJoin = 'round'; g.beginPath(); g.moveTo(a - 28, c - 14); g.quadraticCurveTo(a - 12, c - 20, a, c + 4); g.quadraticCurveTo(a + 12, c - 20, a + 28, c - 14); g.moveTo(a, c + 4); g.lineTo(a, c + 16); g.stroke(); }, `${t_(b.mascot)} · ${t_(b.powerName)}`);
+    if (b.mascotOpen) { // the guardian angel, its weapon and its energy
+      rule(x, y, w, 2); angelIcon(b.id, x + 38, y + 58, 84, C.accent);
+      text(`${t_('Anjo')}: ${t_(b.mascot)}`, x + 96, y + 52, 44, C.ink, { w: 700, max: 320 }); text(t_(b.powerName), x + 96, y + 94, 34, C.dim, { w: 600, max: 320 });
+      cellsOf(x + w - 200, y + 36, 200, 44, b.id === ctx.state.options.tema ? energy : 1, false); y += 115;
+    } else row(false, b.mascotGoal, (a, c) => angelIcon(b.id, a, c - 8, 60, C.dim), `${t_('Anjo')}: ${t_(b.mascot)}`);
     for (const s of b.skins.slice(1)) row(b.unlocked && s.unlocked, s.goal, (a, c) => swatch(b.id, s.id, a, c, 25), t_(LABEL[s.id]));
   }
   const VOLUMES = [['motor', 'Motor'], ['amb', 'Ambiente'], ['musica', 'Música']];
@@ -358,14 +400,15 @@ export function createDash(ctx) {
   function band(r, y, h) {
     const s = h * 0.70, yy = y + h * 0.75;
     const b = (fill, a, c) => { box(24, y, W - 48, h, 20, fill); if (c) { text(a, 56, yy, s, WHITE, { w: 800 }); text(c, W - 56, yy, s, WHITE, { w: 700, align: 'right' }); } else text(a, W / 2, yy, s, fill === C.accent ? C.on : WHITE, { w: 700, align: 'center', max: 930 }); return true; };
-    if (newsT > 0 && news.length) { const e = news[0], q = BIKES[e.bike]; return b(C.accent, e.type === 'bike' ? `${t_('Nova moto')}: ${q.name}` : e.type === 'mascot' ? `${t_('Mascote')}: ${t_(q.mascot)}` : `${q.name} ${t_(LABEL[e.skin])}`); }
+    if (newsT > 0 && news.length) { const e = news[0], q = BIKES[e.bike]; return b(C.accent, e.type === 'bike' ? `${t_('Nova moto')}: ${q.name}` : e.type === 'mascot' ? `${t_('Anjo da Guarda')}: ${t_(q.mascot)}` : `${q.name} ${t_(LABEL[e.skin])}`); }
     if (trackT > 0 && ctx.music?.name) return b(C.accent, `♪ ${ctx.music.name}`);
     if (qualityT > 0) return b(C.accent, `${t_('Gráficos')}: ${valueOf('quality')}`);
+    if (dryT > 0 && ctx.power?.ready) return b(T.pale ? DANGER : C.accent, t_('Passe raspando: +energia'));
     if (ctx.police.active) { const d = Math.max(0, ctx.police.distance); const n = Math.round(clamp(ctx.police.stars || 0, 0, 5));
       if (!n) return b((clock * 4 % 1) < 0.5 ? PBLUE : DANGER, t_('Polícia'), d < 900 ? `${nf(d)} m` : ' ');
       box(24, y, W - 48, h, 20, (clock * 4 % 1) < 0.5 ? PBLUE : DANGER); for (let i = 0; i < 5; i++) starAt(98 + i * 104, y + h * 0.53, h * 0.40, i < n);
       if (d < 900) text(`${nf(d)} m`, W - 56, yy, s, WHITE, { w: 700, align: 'right', max: 320 }); return true; }
-    if (powerT < 2.2 && ctx.power?.active) return b(C.accent, t_(BIKES[ctx.power.bike]?.powerName || ''));
+    if (powerT < 2.2 && ctx.power?.active) return b(C.accent, `${t_('Anjo')}: ${t_(BIKES[ctx.power.bike]?.mascot || '')}`);
     if (lostT > 0) return b(C.accent, t_('Polícia despistada'));
     if (st0().slowOn && slowT < 6) return b(C.accent, t_('Toque no painel: opções'));
     if (hintT > 0) return b(C.accent, t_('Toque 2x = câmera lenta'));
@@ -374,6 +417,15 @@ export function createDash(ctx) {
   }
   function rideScreen(r) {
     const st = ctx.state, electric = T.id === 'italia', gear = st.phase === 'starting' ? 'N' : String(st.gear), sp = String(Math.round(shownSpeed)), sc = near > 0.02 ? C.accent : C.ink, flash = st.rpm > 0.93 && (clock * 12 % 1) < 0.5;
+    const guard = !!ctx.power?.ready; // with an angel on duty everything moves up to make room for its energy
+    if (strip() && guard) {
+      digits(sp, 440, 178, 200, sc); text('km/h', 462, 178, 72, C.dim, { w: 600 });
+      if (electric) battery(W - M - 142, 40, 120, 140); else { box(W - M - 160, 28, 160, 152, 24, flash ? DANGER : C.ink); text(gear, W - M - 80, 153, 138, flash ? WHITE : C.bg, { w: 800, align: 'center' }); }
+      angelRow(M, 200, W - 2 * M, 88);
+      if (band(r, 302, 112)) return;
+      const k = km(st.odometer); text(k, M, 398, 100, C.ink, { w: 700 }); text('km', M + 14 + width(k, 100, 700), 398, 58, C.dim, { w: 500 });
+      if (cycle(2, 4)) lives(W - M, 318, 80); else text(hhmm(), W - M, 398, 96, C.ink, { w: 600, align: 'right' }); return;
+    }
     if (strip()) { // the needles tell the speed; this repeats it in figures
       digits(sp, 540, 224, 250, sc); text('km/h', 566, 224, 84, C.dim, { w: 600 });
       if (electric) battery(W - M - 160, 48, 142, 184); else { box(W - M - 178, 36, 178, 196, 26, flash ? DANGER : C.ink); text(gear, W - M - 89, 194, 172, flash ? WHITE : C.bg, { w: 800, align: 'center' }); }
@@ -382,6 +434,22 @@ export function createDash(ctx) {
       if (cycle(2, 4)) lives(W - M, 300, 84); else text(hhmm(), W - M, 380, 108, C.ink, { w: 600, align: 'right' }); return;
     }
     const rpm = sweepT < 1.0 ? Math.max(st.rpm, Math.sin(clamp(sweepT) * Math.PI)) : st.rpm;
+    if (guard) {
+      revs(M, 96, W - 2 * M, 70, rpm, 30, flash);
+      digits(sp, 640, 340, 312, sc); text('km/h', 868, 166, 66, C.dim, { w: 600, align: 'center' });
+      if (electric) battery(778, 196, 168, 146);
+      else {
+        const b = clamp((ctx.boost || 0) / 2.4); box(714, 182, 20, 162, 10, C.line); if (b > 0.03) box(714, 344 - 162 * b, 20, 162 * b, 10, C.accent);
+        box(764, 182, 208, 162, 28, flash ? DANGER : C.ink); text(gear, 868, 317, 152, flash ? WHITE : C.bg, { w: 800, align: 'center' });
+      }
+      angelRow(M, 368, W - 2 * M, 96);
+      if (!band(r, 482, 112)) {
+        const c = cycle(4, 3.2), k = km(st.odometer);
+        if (c === 1) text(t_(r.stage.name), M, 570, 92, C.ink, { w: 600, max: W - 2 * M });
+        else { text(c === 2 ? hhmm() : c === 3 ? `${temperature(r)}°` : k, M, 574, 102, C.ink, { w: 700 }); if (!c) text('km', M + 16 + width(k, 102, 700), 574, 60, C.dim, { w: 500 }); lives(W - M, 496, 78); }
+      }
+      journey(608, 12); return;
+    }
     revs(M, 112, W - 2 * M, 84, rpm, 30, flash);
     digits(sp, 680, 386, 350, sc); text('km/h', 868, 188, 76, C.dim, { w: 600, align: 'center' });
     if (electric) battery(778, 220, 168, 172); else {
@@ -403,7 +471,7 @@ export function createDash(ctx) {
     else if (st.menuOpen || slide > 0.45) menuScreen();
     else if (st.phase === 'idle') idleScreen(r);
     else rideScreen(r); // also during the crash: the reading of the last instant
-    if (ctx.power?.active && st.phase === 'riding' && !st.menuOpen) { g.lineWidth = 12; g.strokeStyle = C.accent; alpha(0.55 + 0.45 * Math.sin(clock * 9), () => { g.beginPath(); g.roundRect(8, 8, W - 16, h - 16, 26); g.stroke(); }); } // the power is on: a lit rim, nothing more
+    if (ctx.power?.active && !dry && st.phase === 'riding' && !st.menuOpen) { g.lineWidth = 12; g.strokeStyle = C.accent; alpha(0.55 + 0.45 * Math.sin(clock * 9), () => { g.beginPath(); g.roundRect(8, 8, W - 16, h - 16, 26); g.stroke(); }); } // the power is on: a lit rim, nothing more
     if (st.phase === 'crash' && st.phaseT > 1.1) for (let i = 0; i < 7; i++) { const y = Math.random() * h, n = 8 + Math.random() * 60; g.drawImage(canvas, 0, y * px, W * px, n * px, (Math.random() - 0.5) * 180, y, W, n); } // torn picture
     texture.needsUpdate = true;
   }
@@ -427,6 +495,7 @@ export function createDash(ctx) {
     update(dt) {
       const st = ctx.state;
       clock += dt; msgT += st.phase === 'idle' ? dt : 0; stageT += dt; sweepT += dt; tabT += dt; tapT += dt; slowT += dt;
+      gainT += dt; spendT += dt; dryT = Math.max(0, dryT - dt); energy += (charge - energy) * Math.min(1, dt * 12); if (Math.abs(charge - energy) < 0.004) energy = charge;
       powerT += dt; trackT = Math.max(0, trackT - dt); if (newsT > 0) { if ((newsT -= dt) <= 0) { news.shift(); acc = 1; } } else if (news.length) newsT = 4.5;
       if (downed && !ctx.police.active && st.phase === 'riding') { downed = false; lostT = 3.5; acc = 1; }
       lostT = Math.max(0, lostT - dt); qualityT = Math.max(0, qualityT - dt); near = Math.max(0, near - dt * 1.6); hintT = Math.max(0, hintT - dt);

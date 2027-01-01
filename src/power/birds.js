@@ -42,6 +42,34 @@ function ruff(k, bone, n, z, y, rx, ry, L, W, tilt, slot, { turn = 0, from = -1.
   for (let i = 0; i < n; i++) { const a = ((i + turn) / n) * TAU + Math.PI / 2, x = Math.cos(a), v = Math.sin(a); if (v < from) continue; k.blade([x * rx, y + v * ry, z], [x * tilt, v * tilt, 1], [x, v, 0], L, W, { slots: [slot], tip, shape, bone, base: 0.75, q: x < 0 ? -1 : 1, ridge: 0.30 }); }
 }
 
+// what every bird wears over its fairing: pectoral lames that wrap from the shoulder to the keel, thigh guards, a finned spine, a lit core in the keel, a tail light
+function dress(k, at, { chest, lames, spine, core }) {
+  for (const q of [1, -1]) {
+    for (let i = 0; i < 3; i++) { const z = chest + i * 0.085; k.armor(at, q, { z0: z, z1: z + 0.125, s0: 3.02 + i * 0.10, s1: 5.72, rake: 0.085, cut: 0.075, h: 0.030 - i * 0.004, slot: lames[i] }, B.body); }
+    k.armor(at, q, { z0: chest + 0.03, z1: chest + 0.20, s0: 1.05, s1: 2.95, rake: -0.02, cut: 0.05, h: 0.022, slot: lames[2] }, B.body); // shoulder blade
+    k.slab([[q * 0.004, -0.008, 0.45], [q * 0.095, 0.008, 0.385], [q * 0.100, 0.010, 0.400], [q * 0.004, -0.004, 0.475]], [0, -1, 0.5], 0.008, S.glow, B.tail, { rim: S.dark });
+  }
+  k.spines(at, chest + 0.02, 0.22, 5, 0.052, spine, B.body); k.core(at(core[0], 5.98, 1, 0.006).p, core[1], B.body);
+}
+// how massive each one is: chest width and depth, neck, head, legs; out: how far the wings move apart to make room
+const MASS = {
+  japao: { w: 1.44, h: 1.38, neck: 1.45, head: 1.22, legs: 1.22, out: 0.046 }, brasil: { w: 1.44, h: 1.38, neck: 1.22, head: 1.20, legs: 1.30, out: 0.048 }, italia: { w: 1.44, h: 1.36, neck: 1.25, head: 1.20, legs: 1.28, out: 0.050 },
+  eua: { w: 1.40, h: 1.36, neck: 1.18, head: 1.18, legs: 1.25, out: 0.054 }, russia: { w: 1.32, h: 1.28, neck: 1.12, head: 1.10, legs: 1.25, out: 0.046 },
+};
+function bulk(b, m) {
+  const p = b.kit.pos, r = b.kit.rig, V = b.pivots, J = [B.wingR, B.midR, B.tipR], K = [B.wingL, B.midL, B.tipL], k01 = (v) => Math.min(1, Math.max(0, v));
+  for (let i = 0; i < p.length; i += 3) {
+    const n = r[i + 1], z = p[i + 2];
+    if (n === B.body) { const f = k01((0.42 - z) / 0.34) * 0.8 + 0.2; p[i] *= 1 + (m.w - 1) * f; p[i + 1] = V.neck[1] * 0.4 + (p[i + 1] - V.neck[1] * 0.4) * (1 + (m.h - 1) * f); } // the chest takes it, the waist stays slim
+    else if (n === B.neck) { const y = lerp(V.neck[1], V.head[1], k01((z - V.neck[2]) / (V.head[2] - V.neck[2]))); p[i] *= m.neck; p[i + 1] = y + (p[i + 1] - y) * m.neck; }
+    else if (n === B.head || n === B.jaw) for (let c = 0; c < 3; c++) p[i + c] = V.head[c] + (p[i + c] - V.head[c]) * m.head;
+    else if (n === B.legs) for (let c = 0; c < 3; c++) { const o = [0, V.legs[1] + 0.03, V.legs[2]][c]; p[i + c] = o + (p[i + c] - o) * (c < 2 ? m.legs : 1 + (m.legs - 1) * 0.5) - (c === 1 ? 0.022 : 0); }
+    else if (J.includes(n)) p[i] += m.out; else if (K.includes(n)) p[i] -= m.out;
+  }
+  for (const v of [V.jaw, b.beak]) for (let c = 0; c < 3; c++) v[c] = V.head[c] + (v[c] - V.head[c]) * m.head;
+  for (const j of [V.S, V.E, V.W, V.H]) j[0] += m.out;
+}
+
 const BIRDS = {
   // Kaze's crane: black blades, crimson nape and crest, gold forks; long neck ahead, long legs trailing
   grou() {
@@ -57,8 +85,9 @@ const BIRDS = {
     for (const q of [1, -1]) { led(k, hd, q, -0.832, -0.900, 2.16, 0.26, 0.24); k.hinge([q * 0.040, 0.134, -0.795], [1, 0, 0], 0.013, B.head); }
     k.slab([[0, 0.168, -0.900], [0.026, 0.176, -0.850], [0.030, 0.186, -0.780], [0, 0.206, -0.690], [-0.030, 0.186, -0.780], [-0.026, 0.176, -0.850]], [0, 1, 0.15], 0.012, S.second, B.head, { crown: 0.010, rim: S.dark }); // crest
     k.prism([[-0.895, 0.134, 0.021, 0.018], [-0.99, 0.122, 0.012, 0.011], [-1.17, 0.094, 0.001, 0.001]], S.beak, B.head, { sides: 6 }); k.prism([[-0.895, 0.112, 0.016, 0.009], [-1.0, 0.106, 0.009, 0.006], [-1.15, 0.090, 0.001, 0.001]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    dress(k, at, { chest: -0.28, lames: [S.main, S.second, S.main], spine: S.second, core: [-0.10, 0.034] });
     const J = { S: [0.115, 0.080, -0.17], E: [0.40, 0.100, -0.12], W: [0.76, 0.120, -0.32], H: [1.00, 0.115, -0.40] };
-    k.wing({ ...J, r: 0.028, n: [10, 10, 4], chord: [1.1, 1.9],
+    k.wing({ ...J, r: 0.036, mass: 1.75, cutter: 1.5, n: [11, 11, 4], chord: [1.1, 1.9],
       ang: [[0, -12], [0.3, 6], [0.7, 34], [1, 58], [1.5, 79], [2, 89], [3, 97]], len: [[0, 0.70], [0.35, 0.76], [0.8, 0.64], [1, 0.54], [2, 0.44], [3, 0.34]],
       primary: { W: 0.047, shape: 'katana', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.046, slots: [S.flight], tip: S.tip },
       rows: [{ n: 15, f: 0.48, W: 0.060, y: 0.012, back: 0.04, slots: [S.main] }, { n: 11, f: 0.21, W: 0.070, y: 0.024, back: 0.045, slots: [S.main], s: [0.35, 2.9] }, { n: 13, f: 0.55, W: 0.066, y: -0.014, slots: [S.main], tip: S.second, droop: 0.08 }, { n: 9, f: 0.28, W: 0.078, y: -0.026, droop: 0.05, slots: [S.dark] }],
@@ -89,8 +118,9 @@ const BIRDS = {
     }
     k.slab([[0, 0.200, -0.675], [0.036, 0.206, -0.62], [0.040, 0.226, -0.52], [0, 0.258, -0.38], [-0.040, 0.226, -0.52], [-0.036, 0.206, -0.62]], [0, 1, -0.12], 0.010, S.main, B.head, { crown: 0.012, rim: S.second }); // crest
     k.prism([[-0.650, 0.126, 0.056, 0.058], [-0.725, 0.140, 0.048, 0.056], [-0.790, 0.114, 0.036, 0.046], [-0.826, 0.060, 0.022, 0.030], [-0.822, -0.034, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.640, 0.050, 0.048, 0.034], [-0.710, 0.036, 0.038, 0.030], [-0.780, 0.056, 0.004, 0.006]], S.beak, B.jaw, { sides: 6, k: 0.7 });
+    dress(k, at, { chest: -0.27, lames: [S.main, S.second, S.main], spine: S.main, core: [-0.09, 0.040] });
     const J = { S: [0.130, 0.085, -0.18], E: [0.36, 0.100, -0.13], W: [0.66, 0.110, -0.32], H: [0.88, 0.105, -0.38] };
-    k.wing({ ...J, r: 0.032, n: [10, 10, 4], chord: [1.15, 2.6],
+    k.wing({ ...J, r: 0.039, n: [11, 11, 4], chord: [1.15, 2.6],
       ang: [[0, -4], [0.3, 10], [0.7, 34], [1, 57], [1.5, 78], [2, 89], [3, 97]], len: [[0, 0.64], [0.3, 0.68], [0.8, 0.58], [1, 0.52], [2, 0.42], [3, 0.36]],
       primary: { W: 0.043, shape: 'katana', slots: [S.flight], bend: 0.05 }, secondary: { W: 0.046, slots: [S.flight] },
       rows: [{ n: 16, f: 0.50, W: 0.052, y: 0.012, back: 0.04, slots: [S.main], tip: (s) => (s > 0.9 ? S.tip : null) }, { n: 11, f: 0.26, W: 0.066, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.54, W: 0.060, y: -0.014, slots: [S.main], tip: S.tip, droop: 0.08 }, { n: 9, f: 0.30, W: 0.076, y: -0.027, droop: 0.05, slots: [S.dark] }],
@@ -116,8 +146,9 @@ const BIRDS = {
       horn(k, q, [[0.026, 0.126, -0.612], [0.056, 0.120, -0.610], [0.094, 0.144, -0.500], [0.112, 0.198, -0.325], [0.062, 0.178, -0.450]], S.main, 0.012, [0.7, 1, 0]);
     }
     k.prism([[-0.595, 0.078, 0.040, 0.038], [-0.645, 0.080, 0.030, 0.034], [-0.680, 0.054, 0.017, 0.022], [-0.686, 0.000, 0.001, 0.002]], (i) => (i > 1 ? S.dark : S.beak), B.head, { sides: 6 }); k.prism([[-0.59, 0.042, 0.030, 0.018], [-0.665, 0.040, 0.004, 0.004]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    dress(k, at, { chest: -0.29, lames: [S.main, S.second, S.main], spine: S.main, core: [-0.09, 0.042] });
     const J = { S: [0.140, 0.075, -0.19], E: [0.37, 0.090, -0.16], W: [0.68, 0.098, -0.33], H: [0.92, 0.092, -0.31] };
-    k.wing({ ...J, r: 0.034, n: [10, 9, 4], chord: [1.2, 2.9],
+    k.wing({ ...J, r: 0.041, cutter: 1.0, n: [11, 10, 4], chord: [1.2, 2.9],
       ang: [[0, 24], [0.3, 33], [0.7, 52], [1, 68], [1.5, 83], [2, 91], [3, 98]], len: [[0, 0.84], [0.25, 0.82], [0.7, 0.62], [1, 0.50], [2, 0.38], [3, 0.33]],
       primary: { W: 0.039, shape: 'scythe', slots: [S.flight], tip: (s) => (s > 0.35 ? S.tip : null), bend: 0.08 }, secondary: { W: 0.043, slots: [S.flight], tip: S.tip },
       rows: [{ n: 15, f: 0.52, W: 0.056, y: 0.012, back: 0.04, slots: [S.flight] }, { n: 10, f: 0.30, W: 0.072, y: 0.024, back: 0.045, slots: [S.second], s: [0.3, 2.9] }, { n: 14, f: 0.56, W: 0.060, y: -0.014, slots: [S.flight], tip: S.tip, droop: 0.08 }, { n: 9, f: 0.32, W: 0.074, y: -0.027, droop: 0.05, slots: [S.main] }],
@@ -143,8 +174,9 @@ const BIRDS = {
     }
     k.slab([[0, 0.180, -0.70], [0.034, 0.188, -0.64], [0.044, 0.206, -0.55], [0, 0.222, -0.42], [-0.044, 0.206, -0.55], [-0.034, 0.188, -0.64]], [0, 1, -0.1], 0.010, S.face, B.head, { crown: 0.010, rim: S.dark });
     k.prism([[-0.69, 0.118, 0.050, 0.048], [-0.755, 0.126, 0.040, 0.046], [-0.815, 0.100, 0.027, 0.036], [-0.848, 0.050, 0.013, 0.020], [-0.842, -0.006, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.68, 0.068, 0.038, 0.022], [-0.80, 0.064, 0.005, 0.005]], S.beak, B.jaw, { sides: 5, k: 0.7 });
+    dress(k, at, { chest: -0.30, lames: [S.second, S.main, S.metal], spine: S.second, core: [-0.08, 0.048] });
     const J = { S: [0.155, 0.085, -0.18], E: [0.44, 0.105, -0.13], W: [0.80, 0.120, -0.35], H: [1.04, 0.115, -0.44] };
-    k.wing({ ...J, r: 0.040, n: [10, 11, 4], chord: [1.1, 2.4],
+    k.wing({ ...J, r: 0.048, mass: 2.0, lip: S.flight, n: [11, 12, 4], chord: [1.1, 2.4],
       ang: [[0, -14], [0.3, 4], [0.7, 32], [1, 57], [1.5, 79], [2, 89], [3, 96]], len: [[0, 0.66], [0.3, 0.76], [0.8, 0.70], [1, 0.62], [2, 0.54], [3, 0.42]],
       primary: { W: 0.048, shape: 'katana', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.052, slots: [S.flight], tip: S.tip },
       rows: [{ n: 16, f: 0.52, W: 0.064, y: 0.012, back: 0.04, slots: [S.second] }, { n: 11, f: 0.28, W: 0.082, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.54, W: 0.072, y: -0.016, slots: [S.second], droop: 0.08 }, { n: 9, f: 0.32, W: 0.090, y: -0.030, droop: 0.05, slots: [S.main] }],
@@ -177,8 +209,9 @@ const BIRDS = {
     }
     k.prism([[-0.592, 0.112, 0.016, 0.015], [-0.630, 0.086, 0.019, 0.020], [-0.646, 0.052, 0.011, 0.014], [-0.638, 0.024, 0.001, 0.002]], S.beak, B.head, { sides: 6 }); k.prism([[-0.595, 0.052, 0.014, 0.011], [-0.630, 0.034, 0.001, 0.001]], S.beak, B.jaw, { sides: 5, k: 0.7 });
     for (const q of [1, -1]) k.slab([[0, 0.010, -0.606], [0, 0.034, -0.612], [0.066, 0.002, -0.590], [0.110, -0.022, -0.545], [0.040, -0.034, -0.575]].map((p) => E3(q, p)), [0, -0.3, -1], 0.012, S.main, B.jaw, { rim: S.dark }); // chin bar
+    dress(k, at, { chest: -0.24, lames: [S.main, S.second, S.main], spine: S.second, core: [-0.04, 0.050] });
     const J = { S: [0.160, 0.090, -0.15], E: [0.42, 0.105, -0.10], W: [0.74, 0.118, -0.31], H: [0.96, 0.112, -0.39] };
-    k.wing({ ...J, r: 0.038, n: [10, 10, 4], chord: [1.1, 2.7],
+    k.wing({ ...J, r: 0.047, mass: 2.0, lip: S.tip, n: [11, 11, 4], chord: [1.1, 2.7],
       ang: [[0, -12], [0.3, 7], [0.7, 35], [1, 59], [1.5, 80], [2, 89], [3, 96]], len: [[0, 0.60], [0.35, 0.69], [0.8, 0.64], [1, 0.58], [2, 0.50], [3, 0.40]],
       primary: { W: 0.051, shape: 'broad', slots: [S.flight], tip: S.tip, bend: 0.05 }, secondary: { W: 0.053, shape: 'broad', slots: [S.flight], tip: S.second },
       rows: [{ n: 16, f: 0.54, W: 0.062, y: 0.012, back: 0.04, slots: [S.main] }, { n: 12, f: 0.30, W: 0.076, y: 0.024, back: 0.045, slots: [S.main], s: [0.15, 2.9] }, { n: 14, f: 0.56, W: 0.070, y: -0.015, slots: [S.main], droop: 0.08 }, { n: 9, f: 0.33, W: 0.088, y: -0.029, droop: 0.05, slots: [S.second] }],
@@ -198,5 +231,6 @@ export function buildBird(bike) {
     for (let i = 0; i < p.length; i += 3) { const n = r[i + 1]; if (n === B.neck && p[i + 2] < z0) p[i + 2] = z0 + (p[i + 2] - z0) * f; else if (n === B.head || n === B.jaw) p[i + 2] += b.tuck; }
     for (const v of [b.pivots.head, b.pivots.jaw, b.beak]) v[2] += b.tuck;
   }
+  if (MASS[bike]) bulk(b, MASS[bike]);
   return { ...b, geometry: b.kit.geometry(), kit: undefined };
 }

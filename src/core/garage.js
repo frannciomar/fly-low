@@ -1,4 +1,4 @@
-// Bikes, paints, mascots and the goals that unlock them. Progress survives game over.
+// Bikes, paints, guardian angels ('mascot' in code and in the save) and the goals that unlock them. Progress survives game over.
 // The dash draws all of this from ctx.state.garage; nothing is shown outside the bike's panel.
 const KEY = 'flylow.garage.v1';
 
